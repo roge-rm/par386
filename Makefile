@@ -28,7 +28,7 @@
 #   make cpu-round   computer golfers play a course (CR=carrighead, TEE=1 for the second tee set) and the scores are shown
 # Both flavours write build/Par386.prc, so build one at a time.
 
-SDK      = ../palm-os-sdk/sdk-5r3
+SDK      = ../../palm/palm-os-sdk/sdk-5r3
 PRC      = Par386.prc
 
 ifdef SMALL_SCREEN
