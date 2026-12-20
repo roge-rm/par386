@@ -11,41 +11,31 @@ Dan
 
 Puffin Ledge at Carrig Head, from the title screen to the cup. The waits are shortened.
 
-## Screenshots
+[Quick start](#quick-start) · [Devices](#supported-devices) · [Install](#install-the-game) · [Play a round](#play-a-round) · [Games and practice](#games-and-practice) · [Controls](#controls) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
-<table>
-  <tr>
-    <td align="center"><img src="doc/images/tx-title.png" width="200" alt="The Par 386 title over the Kelp Shore fairway at Carrig Head" /><br>Title</td>
-    <td align="center"><img src="doc/images/tx-tee.png" width="200" alt="The Puffin Ledge tee, with Swing at the left edge and an 11 in the hole-number box" /><br>Left-handed portrait layout on the TX</td>
-  </tr>
-  <tr>
-    <td align="center"><img src="doc/images/tx-flight.png" width="200" alt="An overhead map with a ball trail and a live carry distance" /><br>Ball flight</td>
-    <td align="center"><img src="doc/images/tx-green.png" width="200" alt="The Carrig Head green with slope guides and an aim line toward the cup" /><br>Putting at Carrig Head on the TX</td>
-  </tr>
-  <tr>
-    <td align="center"><img src="doc/images/tx-layout.png" width="200" alt="The Settings menu with Layout set to Left" /><br>Layout setting on the TX</td>
-    <td align="center"><img src="doc/images/tx-result.png" width="200" alt="The result shown after the ball drops into the cup" /><br>Hole complete</td>
-  </tr>
-  <tr>
-    <td align="center"><img src="doc/images/tx-character.png" width="200" alt="Character editor with outfit colour controls and a preview of a golfer in a gold shirt" /><br>Character editor on the TX</td>
-    <td align="center"><img src="doc/images/iiix-green.png" width="200" alt="The Carrig Head green with slope guides on a 160 by 160 Palm IIIx screen" /><br>Putting on the IIIx</td>
-  </tr>
-</table>
+## Quick start
 
-<table>
-  <tr>
-    <td align="center"><img src="doc/images/dana-tee.png" width="560" alt="The Saffron Dunes tee with a hole map on the left and shot controls on the right" /><br>Saffron Dunes tee on AlphaSmart Dana</td>
-  </tr>
-  <tr>
-    <td align="center"><img src="doc/images/dana-courses.png" width="560" alt="The Dana course list beside the Saffron Dunes preview" /><br>AlphaSmart Dana course picker</td>
-  </tr>
-</table>
+1. [Download Par 386](https://github.com/roge-rm/par386/releases/latest) and pick the ZIP for your [device](#supported-devices).
+2. [Install the game](#install-the-game): HotSync one PRC and at least one course PDB.
+3. [Play a round](#play-a-round) from **Courses**.
 
-The TX demo and round pictures are from 0.12.0. The character editor, IIIx and Dana pictures are from 0.11.0. All were captured in [Frond](https://github.com/roge-rm/frond).
+## Supported devices
 
-## Install
+| App | Palm OS | Screens |
+|---|---|---|
+| Regular | 3.1 or newer | 1-bit monochrome, 2-bit and 4-bit greyscale, and 8-bit and 16-bit colour |
+| Small | 3.0 or newer | 160×160 monochrome and greyscale |
 
-[Download Par 386](https://github.com/roge-rm/par386/releases/latest). HotSync one PRC and at least one course PDB.
+The regular app was tested in Frond on the Palm IIIx, Tungsten TX, Zire 72, Sony CLIÉ and AlphaSmart Dana. The small app was tested on the Palm III with Palm OS 3.0 in CloudpilotEmu.
+
+- The Carrig Head title and menus fill tall and landscape colour screens. In landscape, the bottom bar also shows hazards or round standings, and the swing meter uses the full width.
+- Older Palms and the small app play tones. The regular app plays samples for the strike, landing, splash and cup on Palm OS 5 devices with sound streams. **Settings → Sound** has **On**, **Effects** and **Off**.
+- Putting contours work on all displays. 68k Palms use compact meshes. On the TX, the regular app uses ARM code for detailed meshes and colour conversion.
+- On the Dana (560×160), tap the side map to aim and follow the ball there. **Map** opens a larger view. The course picker puts the preview beside the list. Round setup puts players beside the tee and hole choices. The 18-hole card shows both nines.
+
+## Install the game
+
+HotSync one PRC and at least one course PDB from the [latest release](https://github.com/roge-rm/par386/releases/latest).
 
 | ZIP | Palm OS | App size | Size per course |
 |---|---|---:|---:|
@@ -64,21 +54,7 @@ On a Palm m125, put `Par386.prc` in `/PALM/Launcher/` on a FAT16 card. Open it f
 
 If a large partition gives you **Can't Copy**, install the [Palm File Manager Update](https://palmdb.net/app/palm-file-manager-update) in handheld memory and run **SD Installer**. A 32 MiB FAT16 partition worked in Frond with an unpatched m125.
 
-## Devices
-
-- The regular app supports 1-bit monochrome, 2-bit and 4-bit greyscale, and 8-bit and 16-bit colour. The Carrig Head title and menus fill tall and landscape colour screens.
-- The small app is for 160×160 monochrome and greyscale screens. Tested on the Palm III with Palm OS 3.0 in CloudpilotEmu.
-- The regular app was tested in Frond on the Palm IIIx, Tungsten TX, Zire 72, Sony CLIÉ and AlphaSmart Dana.
-
-Older Palms and the small app play tones. The regular app plays samples for the strike, landing, splash and cup on Palm OS 5 devices with sound streams. **Settings → Sound** has **On**, **Effects** and **Off**.
-
-Putting contours work on all displays. 68k Palms use compact meshes. On the TX, the regular app uses ARM code for detailed meshes and colour conversion.
-
-On the Dana (560×160), tap the side map to aim and follow the ball there. **Map** opens a larger view. The course picker puts the preview beside the list. Round setup puts players beside the tee and hole choices. The 18-hole card shows both nines.
-
-In landscape, the bottom bar also shows hazards or round standings. The swing meter uses the full width.
-
-## Playing
+## Play a round
 
 1. Pick a course under **Courses**. Choose **Play a round**.
 2. Pick a game and set the player slots. Choose **Tee off**.
@@ -163,11 +139,37 @@ On the map, Left and Right move the target in 5° steps. Up opens **Book**. The 
 | Book (on the map) | Yards to the near and far edges of hazards on your line. A `+` means there's no far edge shown |
 | Card (on the map) | Scorecard |
 
-On the Dana, Left and Right aim. Up and Down change clubs. Enter swings or selects. C or S opens the scorecard. Other letters open the map. Backspace goes back to the clubhouse.
+### AlphaSmart Dana keyboard
 
-## Building
+Left and Right aim. Up and Down change clubs. Enter swings or selects. C or S opens the scorecard. Other letters open the map. Backspace goes back to the clubhouse.
 
-Install prc-tools-remix, `arm-palmos-gcc` and PilRC. Put the Palm OS SDK 5r3 at `../palm-os-sdk/sdk-5r3`. You also need Python 3, Pillow and NumPy.
+## Screenshots
+
+| Title | Left-handed portrait layout on the TX | Ball flight |
+|---|---|---|
+| <img src="doc/images/tx-title.png" width="160" alt="The Par 386 title over the Kelp Shore fairway at Carrig Head" /> | <img src="doc/images/tx-tee.png" width="160" alt="The Puffin Ledge tee, with Swing at the left edge and an 11 in the hole-number box" /> | <img src="doc/images/tx-flight.png" width="160" alt="An overhead map with a ball trail and a live carry distance" /> |
+
+| Putting at Carrig Head on the TX | Layout setting on the TX | Hole complete |
+|---|---|---|
+| <img src="doc/images/tx-green.png" width="160" alt="The Carrig Head green with slope guides and an aim line toward the cup" /> | <img src="doc/images/tx-layout.png" width="160" alt="The Settings menu with Layout set to Left" /> | <img src="doc/images/tx-result.png" width="160" alt="The result shown after the ball drops into the cup" /> |
+
+| Character editor on the TX | Putting on the IIIx |
+|---|---|
+| <img src="doc/images/tx-character.png" width="200" alt="Character editor with outfit colour controls and a preview of a golfer in a gold shirt" /> | <img src="doc/images/iiix-green.png" width="200" alt="The Carrig Head green with slope guides on a 160 by 160 Palm IIIx screen" /> |
+
+| Saffron Dunes tee on AlphaSmart Dana |
+|---|
+| <img src="doc/images/dana-tee.png" width="560" alt="The Saffron Dunes tee with a hole map on the left and shot controls on the right" /> |
+
+| AlphaSmart Dana course picker |
+|---|
+| <img src="doc/images/dana-courses.png" width="560" alt="The Dana course list beside the Saffron Dunes preview" /> |
+
+The TX demo and round pictures are from 0.12.0. The character editor, IIIx and Dana pictures are from 0.11.0. All were captured in [Frond](https://github.com/roge-rm/frond).
+
+## Build from source
+
+Install prc-tools-remix, `arm-palmos-gcc` and PilRC. Put the Palm OS SDK 5r3 at `../../palm/palm-os-sdk/sdk-5r3`. You also need Python 3, Pillow and NumPy.
 
 - `make release` builds `build/Par386.prc` and the course files. The debug build currently exceeds the Palm code segment limit.
 - `make small compact-courses` builds `build/Par386-small.prc` and the PDBs in `build/compact-courses/`.
