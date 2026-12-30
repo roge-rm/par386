@@ -72,6 +72,10 @@ enum { HEARD_LAND = 1, HEARD_LIP = 2 };
 #define ZOOM_STRIP (MAP_BACK_X > BOOK_X + BOOK_W + 1 + ZOOM_W)
 #define ZOOM_X     (ZOOM_STRIP ? BOOK_X + BOOK_W + 1 : 2)
 #define ZOOM_Y     (ZOOM_STRIP ? ROW_B : STRIP_Y - ROW_H - 2)
+#if defined(PAR_CE) && defined(SH3)
+/* On the 360LX the side panels already have Book, Back and Card. */
+#define COMPACT_MAP(s) (WIDE_VIEW(s) && (s)->h < 180)
+#endif
 #define BOOK_LINES 3
 #define BOOK_TEXT  (BOOK_LINES * 16 + 1)
 #define S16       (MTR_SNAP * 16)
@@ -889,6 +893,10 @@ static int SEC_BALL map_tap(Play *p, int16_t x, int16_t y, uint32_t now)
 	} else
 #endif
 	{
+#if defined(PAR_CE) && defined(SH3)
+		if (COMPACT_MAP(s) && p->state == PS_AIM && !p->cpu && y >= STRIP_Y)
+			return on_box(x, y, BOOK_X, ROW_B, ZOOM_W) ? map_zoom(p) : 0;
+#endif
 		if (p->state == PS_AIM && on_box(x, y, ZOOM_X, ZOOM_Y, ZOOM_W)) return map_zoom(p);
 		if (y >= ROW_B && y < ROW_B + ROW_H) {
 			if (x >= BOOK_X && x < BOOK_X + BOOK_W && p->state == PS_AIM) return open_book(p);
@@ -2819,6 +2827,15 @@ void play_status(Surface *s, const Play *p, const char *info)
 		if (WIDE_VIEW(s)) {
 			readout(s, SHAPE_X, ROW_A, BOX_W(9), t, -1, UIC_TEXT_HI);
 			landscape_hole(s, p, ROSE_X - 1);
+#if defined(PAR_CE) && defined(SH3)
+			if (COMPACT_MAP(s)) {
+				button(s, BOOK_X, ROW_B, ZOOM_W, p->map_near ? "Hole" : "Near");
+				readout(s, BOOK_X + ZOOM_W + 1, ROW_B, ROSE_X - BOOK_X - ZOOM_W - 2,
+				        p->rv.hole->name, -1, UIC_PAPER);
+				rose(p, s, 1);
+				return;
+			}
+#endif
 			readout(s, ZOOM_X + ZOOM_W + 1, ROW_B, MAP_BACK_X - ZOOM_X - ZOOM_W - 2,
 			        p->rv.hole->name, -1, UIC_PAPER);
 		} else readout(s, SHAPE_X, ROW_A, ROSE_X - SHAPE_X - 1, t, -1, UIC_TEXT_HI);

@@ -1365,24 +1365,28 @@ static void jornada_map(const Course *c, int h, int left)
 	DanaPanels d = {0};
 	Surface s = {0}, a, b;
 	Round r;
-	int nav = h - 2 * ((h - 2) / 9) + 4;
+	int compact = h == 160;
+	int nav = compact ? 129 : h - 2 * ((h - 2) / 9) + 4;
 	int shot = left ? DANA_LEFT : DANA_RIGHT, hole = left ? DANA_RIGHT : DANA_LEFT;
 	int i, y;
-	uint8_t *copy = malloc(448 * h);
-	s.w = s.rowBytes = 448;
+	int stride = compact ? 280 : 448;
+	uint8_t *copy = malloc(stride * h);
+	s.w = compact ? 368 : 448;
+	s.rowBytes = stride;
 	s.h = h;
-	s.depth = 8;
+	s.depth = compact ? 4 : 8;
 	s.scale = h > 240 ? 2 : 1;
 	s.bits = calloc(s.rowBytes, h);
 	gfx_init(&s);
 	s.fullview = 1;
 	a = s;
 	a.scale = 1;
-	a.w = a.rowBytes = 96;
-	a.bits = calloc(96, h);
+	a.w = 96;
+	a.rowBytes = compact ? stride : 96;
+	a.bits = calloc(a.rowBytes, h);
 	gfx_init(&a);
 	b = a;
-	b.bits = calloc(96, h);
+	b.bits = calloc(b.rowBytes, h);
 	rules_init(&r, "Par386 Test", 1, c->hole_count, c->par, 3);
 	play_start(&p, &holes[0].h, &holes[0].g, &r);
 	p.left_layout = left;
@@ -1390,29 +1394,33 @@ static void jornada_map(const Course *c, int h, int left)
 	CHECK(dana_tap(&d, &p, shot, 20, nav, 0) == PL_MAP);
 	play_map(&s, &p);
 	CHECK(p.mg.ypp > 0);
-	memcpy(copy, s.bits, 448 * h);
+	memcpy(copy, s.bits, stride * h);
 	play_status(&s, &p, NULL);
-	CHECK(!memcmp(copy, s.bits, 448 * h));
+	CHECK(!!memcmp(copy, s.bits, stride * h) == compact);
 	dana_draw(&d, &a, &b, &p);
 	CHECK(d.target_yards > 0);
 	y = s.lh - 8;
-	for (i = 0; i < s.lw; i++) {
+	for (i = compact ? 37 : 0; i < s.lw; i++) {
 		int f = play_tap(&p, i, y, 0);
-		CHECK((!f || f == PL_MAP) && p.view == PLAY_MAP && !p.map_near);
+		CHECK((!f || (!compact && f == PL_MAP)) && p.view == PLAY_MAP && !p.map_near);
 	}
-	CHECK(p.target_set);
+	if (!compact) CHECK(p.target_set);
 	CHECK(dana_tap(&d, &p, shot, 48, nav, 0) == 0);
-	CHECK(dana_tap(&d, &p, shot, 20, nav, 0) == PL_MAP && p.map_near);
+	if (compact) {
+		CHECK(dana_tap(&d, &p, shot, 20, nav, 0) == 0);
+		CHECK(play_tap(&p, 20, y, 0) == PL_MAP && p.map_near);
+	} else CHECK(dana_tap(&d, &p, shot, 20, nav, 0) == PL_MAP && p.map_near);
 	play_map(&s, &p);
 	CHECK(dana_draw(&d, &a, &b, &p) & shot);
-	CHECK(dana_tap(&d, &p, shot, 20, nav, 0) == PL_MAP && !p.map_near);
+	if (compact) CHECK(play_tap(&p, 20, y, 0) == PL_MAP && !p.map_near);
+	else CHECK(dana_tap(&d, &p, shot, 20, nav, 0) == PL_MAP && !p.map_near);
 	CHECK(dana_draw(&d, &a, &b, &p) & shot);
 	CHECK(dana_tap(&d, &p, shot, 70, nav, 0) == PL_CARD && p.card == CARD_VIEW);
 	play_card(&s, &p);
 	CHECK(dana_tap(&d, &p, shot, 40, nav, 0) == PL_MAP);
 	CHECK(dana_tap(&d, &p, hole, 40, h - 8, 0) == PL_CARD && p.card == CARD_BOOK);
 	play_card(&s, &p);
-	CHECK(dana_tap(&d, &p, shot, 40, h - 8, 0) == 0);
+	if (!compact) CHECK(dana_tap(&d, &p, shot, 40, h - 8, 0) == 0);
 	CHECK(dana_tap(&d, &p, shot, 40, nav, 0) == PL_MAP);
 	CHECK(dana_tap(&d, &p, shot, 40, h - 8, 0) == PL_SCENE);
 	dana_drop(&d);
@@ -3084,6 +3092,9 @@ int main(int argc, char **argv)
 		Course c;
 		if (!load_course(argv[2], &c)) return 2;
 		for (i = 0; i < 2; i++) {
+#ifdef SH3
+			jornada_map(&c, 160, i);
+#endif
 			jornada_map(&c, 214, i);
 			jornada_map(&c, 454, i);
 		}

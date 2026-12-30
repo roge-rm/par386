@@ -11,5 +11,5 @@ ce-screen-test: $(ART)/art.rcp
 .PHONY: ce-map-test
 ce-map-test: build/courses/Par386-Test.pdb
 	mkdir -p build/ce
-	$(HOSTCC) -DPAR_CE host/rulestest.c $(HOSTSRC) -lm -o build/ce/map-test
+	$(HOSTCC) -DPAR_CE -DSH3 host/rulestest.c $(HOSTSRC) -lm -o build/ce/map-test
 	build/ce/map-test --jornada-map $<
