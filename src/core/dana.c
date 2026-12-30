@@ -9,17 +9,59 @@
 #endif
 
 #define RAIL_IN (DANA_RAIL_W - 4)
+#ifdef PAR_CE
+typedef struct {
+	int16_t row, par, map, wind, book, pin, club, lie, shape, meter, nav, act;
+} Rail;
+
+static const Rail compact = { 13, 16, 30, 127, 143, 17, 32, 47, 62, DANA_METER_Y, 125, 143 };
+
+/* Nine rows on the shot side. The map takes the middle five on the other. */
+static Rail layout(int16_t h)
+{
+	Rail r;
+	int16_t pitch;
+	if (h < 180) return compact;
+	pitch = (h - 2) / 9;
+	r.row = pitch - 3;
+	r.pin = r.par = 2 + pitch;
+	r.map = r.club = 2 + 2 * pitch;
+	r.lie = 2 + 3 * pitch;
+	r.shape = 2 + 4 * pitch;
+	r.book = r.act = h - pitch;
+	r.wind = r.nav = r.act - pitch;
+	r.meter = r.nav - pitch;
+	return r;
+}
+/* Palm keeps these as constants to fit the Dana code segment. */
+#define row_height(s) layout((s)->h).row
+#define BOX_H r.row
+#define PAR_Y r.par
+#define MAP_Y r.map
+#define WIND_Y r.wind
+#define BOOK_Y r.book
+#define PIN_Y r.pin
+#define CLUB_Y r.club
+#define LIE_Y r.lie
+#define SHAPE_Y r.shape
+#define METER_Y r.meter
+#define NAV_Y r.nav
+#define ACT_Y r.act
+#else
+#define row_height(s) 13
 #define BOX_H 13
+#define PAR_Y 16
 #define MAP_Y 30
-#define MAP_H 96
 #define WIND_Y 127
 #define BOOK_Y 143
 #define PIN_Y 17
 #define CLUB_Y 32
 #define LIE_Y 47
 #define SHAPE_Y 62
+#define METER_Y DANA_METER_Y
 #define NAV_Y 125
 #define ACT_Y 143
+#endif
 
 static const char dirs[8][3] = { "N", "NW", "W", "SW", "S", "SE", "E", "NE" };
 
@@ -46,18 +88,67 @@ static void SEC_DANA face(Surface *s)
 /* The same raised buttons and recessed readouts as the main panel. */
 static void SEC_DANA box(Surface *s, int16_t x, int16_t y, int16_t w, const char *t, uint8_t active)
 {
-	int16_t n = 0, room = (w - 4) / UI_CHAR;
+	int16_t h = row_height(s), n = 0, room = (w - 4) / UI_CHAR;
+	uint8_t reverse = active && s->depth == 1;
 	while (n < room && t[n]) n++;
-	ui_fill(s, x, y, w, BOX_H, active ? UIC_BRASS : s->depth < 8 ? UIC_WHITE : UIC_TITLE);
-	ui_bevel(s, x, y, w, BOX_H, s->depth < 8 || !active ? UIC_INK : UIC_BRASS_LT,
+	ui_fill(s, x, y, w, h, reverse ? UIC_BLACK : active ? UIC_BRASS : s->depth < 8 ? UIC_WHITE : UIC_TITLE);
+	ui_bevel(s, x, y, w, h, s->depth < 8 || !active ? UIC_INK : UIC_BRASS_LT,
 	         s->depth < 8 || active ? UIC_BRASS_DK : UIC_WHITE);
-	ui_ctext(s, x + w / 2, y + 3, t, n, s->depth < 8 || active ? UIC_INK : UIC_PAPER, -1);
+#ifdef PAR_CE
+	if (h >= 28 && w == RAIL_IN && active && n <= 5) {
+		Surface big = *s;
+		big.scale = 2;
+		gfx_text(&big, x + w / 2 - n * UI_CHAR, y + (h - 16) / 2, t, n, UIC_INK);
+		return;
+	}
+#endif
+	ui_ctext(s, x + w / 2, y + (h - 7) / 2, t, n, reverse ? UIC_WHITE : s->depth < 8 || active ? UIC_INK : UIC_PAPER, -1);
 }
 
 static void SEC_DANA well(Surface *s, int16_t y, const char *t, uint8_t active)
 {
 	box(s, 2, y, RAIL_IN, t, active);
 }
+
+#ifdef PAR_CE
+/* A title above the value on taller displays. */
+static void readout(Surface *s, int16_t y, const char *label, const char *value, uint8_t active)
+{
+	int16_t h = layout(s->h).row, n = 0;
+	Surface big = *s;
+	well(s, y, "", active);
+	while (n < 11 && label[n]) n++;
+	ui_ctext(s, 48, y + (h - 26) / 2, label, n, active ? UIC_BRASS_DK : UIC_TEXT_HI, -1);
+	n = 0;
+	while (n < 11 && value[n]) n++;
+	if (n <= 5) {
+		big.scale = 2;
+		gfx_text(&big, 48 - n * UI_CHAR, y + (h - 26) / 2 + 11, value, n, active ? UIC_INK : UIC_PAPER);
+	} else ui_ctext(s, 48, y + (h - 26) / 2 + 15, value, n, active ? UIC_INK : UIC_PAPER, -1);
+}
+
+/* A north arrow and a yardstick fit above and below shorter holes. */
+static void map_key(Surface *s, const RenderMap *m)
+{
+	int16_t i, y, w, n, yards = 100;
+	char t[10];
+	if (m->top < 30) return;
+	y = (m->top - 21) / 2;
+	ui_ctext(s, 48, y, "N", 1, UIC_TEXT_HI, -1);
+	for (i = 0; i < 7; i++)
+		ui_fill(s, 48 - i, y + 10 + i, 2 * i + 1, 1, UIC_BRASS);
+	ui_fill(s, 47, y + 17, 3, 5, UIC_BRASS);
+	while (yards > 1 && ((fixed)yards << 16) / m->ypp > 76) yards /= 2;
+	w = (int16_t)(((fixed)yards << 16) / m->ypp);
+	y = s->h - m->top + (m->top - 16) / 2;
+	ui_fill(s, 48 - w / 2, y + 2, w, 1, UIC_BRASS);
+	for (i = 0; i < 3; i++)
+		ui_fill(s, 48 - w / 2 + i * w / 2, y, 1, 5, UIC_BRASS);
+	n = play_num(t, yards);
+	n += append(t + n, " yd");
+	ui_ctext(s, 48, y + 9, t, n, UIC_TEXT_HI, -1);
+}
+#endif
 
 static uint8_t SEC_DANA green_practice(const Play *p)
 {
@@ -72,8 +163,11 @@ static uint8_t SEC_DANA can_card(const Play *p)
 static Surface SEC_DANA map_surface(const Surface *left)
 {
 	Surface s = *left;
+#ifdef PAR_CE
+	Rail r = layout(left->h);
+#endif
 	s.bits += MULU16(MAP_Y, s.rowBytes);
-	s.h = s.lh = MAP_H;
+	s.h = s.lh = WIND_Y - MAP_Y - 1;
 	s.fullview = 1;
 	return s;
 }
@@ -85,25 +179,44 @@ static uint8_t SEC_DANA can_book(uint8_t state, uint8_t view, uint8_t cpu)
 
 static void SEC_DANA left_labels(Surface *s, const Play *p)
 {
+#ifdef PAR_CE
+	Rail r = layout(s->h);
+#endif
 	const Hole *h = p->rv.hole;
-	char t[16];
+	char t[20];
 	int16_t n;
 
 	play_num(t + append(t, "Hole "), h->number);
+#ifdef PAR_CE
+	if (BOX_H >= 28) readout(s, 2, "Hole", t + 5, 0);
+	else
+#endif
 	well(s, 2, t, 0);
 	n = append(t, "Par ");
 	n += play_num(t + n, h->par);
 	n += append(t + n, " ");
 	n += play_num(t + n, h->tees[h->tee].yards);
 	append(t + n, "y");
-	well(s, 16, t, 0);
+#ifdef PAR_CE
+	if (BOX_H >= 28) {
+		t[5] = 0;
+		readout(s, PAR_Y, t, t + 6, 0);
+	} else
+#endif
+	well(s, PAR_Y, t, 0);
 	n = append(t, "Wind ");
 	if (p->wind_mph) {
 		uint8_t dir = (uint8_t)(((uint16_t)(p->wind_dir - ANG_90 + 4096) >> 13) & 7);
 		n += append(t + n, dirs[dir]);
 		n += append(t + n, " ");
 	}
-	play_num(t + n, p->wind_mph);
+	n += play_num(t + n, p->wind_mph);
+#ifdef PAR_CE
+	if (BOX_H >= 28) {
+		append(t + n, " mph");
+		readout(s, WIND_Y, "Wind", t + 5, 0);
+	} else
+#endif
 	well(s, WIND_Y, t, 0);
 	ui_fill(s, 2, BOOK_Y, RAIL_IN, BOX_H, UIC_PAPER);
 	if (can_book(p->state, p->view, p->cpu)) well(s, BOOK_Y, "Book", 1);
@@ -124,7 +237,8 @@ static void SEC_DANA locate(const RenderMap *m, const BallPt *p, int16_t *x, int
 	*y = (int16_t)(m->top + (m->length - (fixed)p->y * 4096) / m->ypp);
 }
 
-static void SEC_DANA trace(Surface *s, const RenderMap *m, const BallPt *from, const BallPt *to)
+static void SEC_DANA trace(Surface *s, const RenderMap *m, const BallPt *from, const BallPt *to,
+                           int16_t *lo, int16_t *hi)
 {
 	int16_t x0, y0, x1, y1, dx, dy, n, i;
 	locate(m, from, &x0, &y0);
@@ -134,6 +248,10 @@ static void SEC_DANA trace(Surface *s, const RenderMap *m, const BallPt *from, c
 	n = dx < 0 ? -dx : dx;
 	if (dy > n || -dy > n) n = dy < 0 ? -dy : dy;
 	if (n > 400) return;
+	if (y0 < *lo) *lo = y0;
+	if (y1 < *lo) *lo = y1;
+	if (y0 > *hi) *hi = y0;
+	if (y1 > *hi) *hi = y1;
 	if (!n) {
 		gfx_fill(s, x0, y0, 1, 1, UIC_WHITE);
 		return;
@@ -144,7 +262,7 @@ static void SEC_DANA trace(Surface *s, const RenderMap *m, const BallPt *from, c
 }
 
 /* Restore the old marker before drawing points over that part of the trail. */
-static void SEC_DANA unmark(DanaPanels *d, Surface *s)
+static void SEC_BALL unmark(DanaPanels *d, Surface *s)
 {
 	uint8_t i;
 	if (!d->marker_count) return;
@@ -218,6 +336,9 @@ static uint8_t SEC_DANA left_draw(DanaPanels *d, Surface *s, const Play *p, uint
 	const Hole *h = p->rv.hole;
 	int16_t point = -1;
 	uint8_t change = can_book(d->state, d->view, d->cpu) != can_book(p->state, p->view, p->cpu);
+#ifdef PAR_CE
+	Rail r = layout(s->h);
+#endif
 	Surface pane = map_surface(s);
 	vec2 target = map_target(p, carry);
 	uint8_t base = !d->map_ready || h != d->hole || h->number != d->hole_number ||
@@ -232,6 +353,9 @@ static uint8_t SEC_DANA left_draw(DanaPanels *d, Surface *s, const Play *p, uint
 	if (base) {
 		face(s);
 		d->map_ready = left_map(d, &pane, p, &target);
+#ifdef PAR_CE
+		if (d->map_ready && s->h >= 180) map_key(&pane, &d->map);
+#endif
 		d->marker_count = 0;
 		d->shown = -1;
 		d->hole = h;
@@ -243,20 +367,39 @@ static uint8_t SEC_DANA left_draw(DanaPanels *d, Surface *s, const Play *p, uint
 		d->map_stroke = p->stroke;
 		d->map_player = p->cur;
 	}
-	if (base || change || d->wind != p->wind_mph || d->direction != p->wind_dir)
+	if (base || change || d->wind != p->wind_mph || d->direction != p->wind_dir) {
 		left_labels(s, p);
-	else if (point == d->shown) return 0;
+		d->map_y = 0;
+		d->map_h = s->h;
+	} else {
+		if (point == d->shown) return 0;
+		d->map_h = 0;
+	}
 	if (d->map_ready && point >= 0 && point < p->shot.n && point > d->shown) {
 		int16_t i = d->shown < 1 ? 1 : d->shown + 1;
+		int16_t lo = d->marker_count ? d->marker_y : pane.h;
+		int16_t hi = d->marker_count ? d->marker_y + 2 : -1;
 		unmark(d, &pane);
-		for (; i <= point; i++) trace(&pane, &d->map, &p->shot.path[i - 1], &p->shot.path[i]);
+		for (; i <= point; i++) trace(&pane, &d->map, &p->shot.path[i - 1], &p->shot.path[i], &lo, &hi);
 		if (p->shot.result != SHOT_HOLED || point < p->shot.n - 1)
 			mark(d, &pane, &p->shot.path[point]);
 		d->shown = point;
+		if (!d->map_h) {
+			if (d->marker_count) {
+				if (d->marker_y < lo) lo = d->marker_y;
+				if (d->marker_y + 2 > hi) hi = d->marker_y + 2;
+			}
+			if (lo < 0) lo = 0;
+			if (hi >= pane.h) hi = pane.h - 1;
+			if (hi >= lo) {
+				d->map_y = MAP_Y + lo;
+				d->map_h = hi - lo + 1;
+			}
+		}
 	}
 	d->wind = p->wind_mph;
 	d->direction = p->wind_dir;
-	return DANA_LEFT;
+	return d->map_h ? DANA_LEFT : 0;
 }
 
 static int16_t SEC_UI meter_x(int16_t pos)
@@ -266,26 +409,54 @@ static int16_t SEC_UI meter_x(int16_t pos)
 
 static void SEC_UI meter(Surface *s, const Play *p)
 {
+#ifdef PAR_CE
+	Rail r = layout(s->h);
+#endif
 	int16_t snap = meter_x(MTR_SNAP * 16);
 	int16_t mark_x = meter_x(p->mpos), power_x = meter_x(p->state == PS_UP ? p->mpos : p->turn);
 	int16_t split = mark_x < snap ? snap : mark_x;
-	ui_fill(s, 2, DANA_METER_Y, RAIL_IN, DANA_METER_H, UIC_TITLE);
-	ui_bevel(s, 2, DANA_METER_Y, RAIL_IN, DANA_METER_H, UIC_INK, UIC_WHITE);
-	ui_fill(s, 3, DANA_METER_Y + 3, RAIL_IN - 2, 7, UIC_BLACK);
-	if (split > snap) ui_fill(s, snap, DANA_METER_Y + 4, split - snap, 5, UIC_BRASS);
-	if (power_x > split) ui_fill(s, split, DANA_METER_Y + 4, power_x - split, 5, UIC_BRASS_LT);
-	ui_fill(s, snap, DANA_METER_Y + 2, 1, BOX_H - 4, UIC_TEXT_HI);
+#ifdef PAR_CE
+	int16_t i;
+	if (p->state == PS_AIM) mark_x = power_x = split = snap;
+#endif
+	ui_fill(s, 2, METER_Y, RAIL_IN, BOX_H, UIC_TITLE);
+	ui_bevel(s, 2, METER_Y, RAIL_IN, BOX_H, UIC_INK, UIC_WHITE);
+	ui_fill(s, 3, METER_Y + 3, RAIL_IN - 2, BOX_H - 6, UIC_BLACK);
+	if (split > snap) ui_fill(s, snap, METER_Y + 4, split - snap, BOX_H - 8, UIC_BRASS);
+	if (power_x > split) ui_fill(s, split, METER_Y + 4, power_x - split, BOX_H - 8, UIC_BRASS_LT);
+#ifdef PAR_CE
+	if (BOX_H > 13)
+		for (i = 1; i <= 4; i++)
+			ui_fill(s, snap + (92 - snap) * i / 4, METER_Y + 2, 1, 4, UIC_PAPER);
+#endif
+	ui_fill(s, snap, METER_Y + 2, 1, BOX_H - 4, UIC_TEXT_HI);
 	if (p->club == CLUB_PT) {
 		int16_t pace = meter_x((MTR_SNAP + p->putt_tick) * 16);
-		ui_fill(s, pace, DANA_METER_Y + 8, 1, 4, UIC_TEE);
+		if (s->depth < 8) {
+			ui_fill(s, pace, METER_Y + BOX_H - 5, 1, 4, UIC_WHITE);
+			ui_fill(s, pace - 1, METER_Y + BOX_H - 2, 3, 1, UIC_WHITE);
+		} else ui_fill(s, pace, METER_Y + BOX_H - 5, 1, 4, UIC_TEE);
 	}
-	if (s->depth < 8 && p->state == PS_DOWN) {
+#ifdef PAR_CE
+	if (p->state == PS_AIM) return;
+	if (BOX_H > 13) {
+		char t[14];
+		int16_t span = (MTR_W - MTR_SNAP) * 16;
+		int16_t at = (p->state == PS_UP ? p->mpos : p->turn) - MTR_SNAP * 16;
+		int16_t n = append(t, "Power ");
+		n += play_num(t + n, at > 0 ? ((int32_t)at * 100 + span / 2) / span : 0);
+		append(t + n, "%");
+		if (BOX_H >= 28) readout(s, NAV_Y, "Power", t + 6, 0);
+		else well(s, NAV_Y, t, 0);
+	}
+#endif
+	if (s->depth < 8) {
 		/* Keep the marker inside the well at either end of the track. */
 		if (mark_x < 5) mark_x = 5;
 		if (mark_x > DANA_RAIL_W - 6) mark_x = DANA_RAIL_W - 6;
-		ui_fill(s, mark_x - 2, DANA_METER_Y + 2, 5, BOX_H - 4, UIC_WHITE);
-		ui_fill(s, mark_x - 1, DANA_METER_Y + 3, 3, BOX_H - 6, UIC_BLACK);
-	} else ui_fill(s, mark_x, DANA_METER_Y + 2, 1, BOX_H - 4, UIC_WHITE);
+		ui_fill(s, mark_x - 2, METER_Y + 2, 5, BOX_H - 4, UIC_WHITE);
+		ui_fill(s, mark_x - 1, METER_Y + 3, 3, BOX_H - 6, UIC_BLACK);
+	} else ui_fill(s, mark_x, METER_Y + 2, 1, BOX_H - 4, UIC_WHITE);
 }
 
 static int16_t SEC_DANA wrap(Surface *s, int16_t y, const char *t)
@@ -300,7 +471,7 @@ static int16_t SEC_DANA wrap(Surface *s, int16_t y, const char *t)
 		for (i = 0; i < n; i++) line[i] = t[i];
 		line[n] = 0;
 		well(s, y, line, 0);
-		y += 14;
+		y += row_height(s) + 1;
 		t += n;
 		while (*t == ' ') t++;
 	}
@@ -309,11 +480,58 @@ static int16_t SEC_DANA wrap(Surface *s, int16_t y, const char *t)
 
 static uint8_t SEC_DANA card_back(const Play *p)
 {
+#ifdef PAR_CE
+	if (p->geo.fullview && p->geo.h >= 180) return p->card == CARD_BOOK || p->card == CARD_VIEW;
+#endif
 	return p->card == CARD_CLUB || p->card == CARD_BOOK || p->card == CARD_STATS || p->card == CARD_VIEW;
 }
 
+#ifdef PAR_CE
+static uint16_t target_yards(const Play *p)
+{
+	if (p->view == PLAY_MAP && p->state == PS_AIM && !p->cpu)
+		return (uint16_t)((vec2_len(vec2_sub(p->target, p->rv.ball)) + FIX_HALF) >> 16);
+	return p->target_set ? (uint16_t)((p->target_range + FIX_HALF) >> 16) : 0;
+}
+
+static void shot_details(Surface *s, const Rail *r, const Play *p, uint16_t carry)
+{
+	char t[20];
+	uint16_t target = p->view == PLAY_MAP ? 0 : target_yards(p);
+	int16_t n, y = r->shape + r->pin - 2;
+	const char *label = target ? "Target" : p->club == CLUB_PT ? "Range" : "Carry";
+	if (p->club == CLUB_PT) {
+		n = append(t, "Pace ");
+		n += play_num(t + n, (p->putt_tick * 100 + (MTR_W - MTR_SNAP) / 2) / (MTR_W - MTR_SNAP));
+		append(t + n, "%");
+		well(s, r->shape, t, 0);
+	}
+	n = append(t, label);
+	t[n++] = ' ';
+	if (!target && p->club == CLUB_PT) {
+		n += play_num(t + n, (p->range >> 16) * 3);
+		append(t + n, "ft");
+	} else {
+		n += play_num(t + n, target ? target : carry);
+		append(t + n, "y");
+	}
+	if (r->row >= 28) readout(s, y, label, t + (target ? 7 : 6), 0);
+	else well(s, y, t, 0);
+	if (p->view == PLAY_MAP && p->state == PS_AIM && !p->cpu) {
+		n = append(t, "Aim ");
+		n += play_num(t + n, target_yards(p));
+		append(t + n, "y");
+		if (r->row >= 28) readout(s, r->meter, "Aim", t + 4, 0);
+		else well(s, r->meter, t, 0);
+	} else if (p->state == PS_AIM) meter(s, p);
+}
+#endif
+
 static void SEC_DANA right_body(Surface *s, const Play *p, const char *action, uint16_t distance, uint16_t carry)
 {
+#ifdef PAR_CE
+	Rail r = layout(s->h);
+#endif
 	char t[18];
 	int16_t n;
 	uint8_t aim = p->state == PS_AIM && !p->cpu;
@@ -328,11 +546,21 @@ static void SEC_DANA right_body(Surface *s, const Play *p, const char *action, u
 			uint8_t player = p->card == CARD_STATS ? p->stat_player : p->cur;
 			well(s, PIN_Y, p->round->pl[player].name, 0);
 		}
+#ifdef PAR_CE
+		if (BOX_H > 13 && p->rv.hole) wrap(s, CLUB_Y, p->rv.hole->name);
+#endif
 		if (card_back(p)) well(s, NAV_Y, p->card == CARD_BOOK ? "Map" : "Back", 1);
+#ifdef PAR_CE
+		if (BOX_H > 13 && p->card == CARD_BOOK) return;
+#endif
 		well(s, ACT_Y, "Select", 1);
 		return;
 	}
 	play_num(t + append(t, "Shot "), p->stroke);
+#ifdef PAR_CE
+	if (BOX_H >= 28) readout(s, 2, "Shot", t + 5, 0);
+	else
+#endif
 	well(s, 2, t, 0);
 	if (p->state >= PS_RESULT) {
 		int16_t y = wrap(s, CLUB_Y, p->msg1);
@@ -343,26 +571,53 @@ static void SEC_DANA right_body(Surface *s, const Play *p, const char *action, u
 		return;
 	}
 	n = append(t, p->club == CLUB_PT ? "Cup " : "Pin ");
-	n += play_num(t + n, distance);
+	if (p->club == CLUB_PT && !distance) n += append(t + n, "<1");
+	else n += play_num(t + n, distance);
 	append(t + n, p->club == CLUB_PT ? " ft" : "y");
-	well(s, PIN_Y, t, 0);
-	n = append(t, ball_club_name(p->club));
-	if (p->club != CLUB_PT) {
-		n += append(t + n, " ");
-		play_num(t + n, carry);
+#ifdef PAR_CE
+	if (BOX_H >= 28) {
+		readout(s, PIN_Y, p->club == CLUB_PT ? "Cup" : "Pin", t + 4, 0);
+		readout(s, CLUB_Y, "Club", ball_club_name(p->club), aim && p->view == PLAY_SCENE && p->lie != LIE_GREEN);
+		readout(s, LIE_Y, "Lie", ball_lie_name(p->lie), 0);
+	} else
+#endif
+	{
+		well(s, PIN_Y, t, 0);
+#ifdef PAR_CE
+		if (BOX_H > 13 && (!p->target_set || p->view == PLAY_MAP))
+			append(t + append(t, "Club "), ball_club_name(p->club));
+		else
+#endif
+		{
+			n = append(t, ball_club_name(p->club));
+			if (p->club != CLUB_PT) {
+				n += append(t + n, " ");
+				play_num(t + n, carry);
+			}
+		}
+		well(s, CLUB_Y, t, aim && p->view == PLAY_SCENE && p->lie != LIE_GREEN);
+		well(s, LIE_Y, ball_lie_name(p->lie), 0);
 	}
-	well(s, CLUB_Y, t, aim && p->view == PLAY_SCENE && p->lie != LIE_GREEN);
-	well(s, LIE_Y, ball_lie_name(p->lie), 0);
+#ifdef PAR_CE
+	if (BOX_H > 13) shot_details(s, &r, p, carry);
+#endif
 	if (p->club != CLUB_PT) well(s, SHAPE_Y, ball_shape_name(p->shape), aim && p->view == PLAY_SCENE);
 	if (swing) {
 		meter(s, p);
 		well(s, ACT_Y, p->state == PS_UP ? "Power" : "Snap", 1);
 	} else if (aim && p->view == PLAY_SCENE) {
+#ifdef PAR_CE
+		if (BOX_H > 13 && !can_card(p) && !green_practice(p)) well(s, NAV_Y, "Map", 1);
+		else
+#endif
 		box(s, 2, NAV_Y, 44, "Map", 1);
 		if (can_card(p)) box(s, 50, NAV_Y, 44, "Card", 1);
 		if (green_practice(p)) box(s, 50, NAV_Y, 44, p->round->repeat ? "Rpt+" : "Rpt", 1);
 		well(s, ACT_Y, p->club == CLUB_PT ? "Putt" : "Swing", 1);
 	} else if (aim) {
+#ifdef PAR_CE
+		if (BOX_H > 13) box(s, 2, NAV_Y, can_card(p) ? 44 : RAIL_IN, p->map_near ? "Hole" : "Near", 1);
+#endif
 		if (can_card(p)) box(s, 50, NAV_Y, 44, "Card", 1);
 		well(s, ACT_Y, "Back", 1);
 	}
@@ -381,6 +636,13 @@ static uint8_t SEC_DANA right_draw(DanaPanels *d, Surface *s, const Play *p, uin
 	                    (p->card == CARD_STATS && d->card_player != p->stat_player))) ||
 	                   d->cpu != p->cpu || d->action != action || d->distance != distance ||
 	                   d->carry != carry || !same(d->msg1, p->msg1) || !same(d->msg2, p->msg2);
+#ifdef PAR_CE
+	if (p->view == PLAY_MAP && d->map_near != p->map_near) new_body = 1;
+	d->map_near = p->map_near;
+	if (d->target_yards != target_yards(p) || (p->club == CLUB_PT && d->putt_tick != p->putt_tick))
+		new_body = 1;
+	d->target_yards = target_yards(p);
+#endif
 	if (new_body) {
 		right_body(s, p, action, distance, carry);
 		d->view = p->view;
@@ -437,11 +699,21 @@ uint8_t dana_draw(DanaPanels *d, Surface *left, Surface *right, const Play *p)
 {
 	uint16_t carry = ball_shape_carry(p->club, p->lie, p->shape);
 	uint8_t changed;
+#ifdef PAR_CE
+	Rail r;
+#endif
 	if (p->left_layout) {
 		Surface *swap = left;
 		left = right;
 		right = swap;
 	}
+#ifdef PAR_CE
+	r = layout(right->h);
+	if (d->pane_h != left->h) dana_reset(d);
+	d->pane_h = left->h;
+	d->meter_y = r.meter;
+	d->meter_h = (r.row > 13 ? r.nav - r.meter : 0) + r.row;
+#endif
 	if (d->pane_lg != left->lg || d->pane_stride != left->rowBytes) dana_reset(d);
 	if (d->left_dest != left->bits) d->map_ready = 0;
 	if (d->right_dest != right->bits) d->right_ready = 0;
@@ -456,21 +728,21 @@ uint8_t dana_draw(DanaPanels *d, Surface *left, Surface *right, const Play *p)
 	return changed;
 }
 
-static uint8_t SEC_DANA on_row(int16_t y, int16_t top)
-{
-	return y >= top && y < top + BOX_H;
-}
+#define ON_ROW(top) (y >= (top) && y < (top) + BOX_H)
 
 int dana_tap(const DanaPanels *d, Play *p, uint8_t pane, int16_t x, int16_t y, uint32_t now)
 {
+#ifdef PAR_CE
+	Rail r = layout(d->pane_h);
+#endif
 	if (x < 2 || x >= DANA_RAIL_W - 2) return 0;
 	if (p->left_layout) pane ^= DANA_LEFT | DANA_RIGHT;
 	if (pane == DANA_LEFT && can_book(p->state, p->view, p->cpu)) {
-		if (on_row(y, BOOK_Y)) {
+		if (ON_ROW(BOOK_Y)) {
 			if (p->view == PLAY_SCENE) play_key(p, KEY_MAP, now);
 			return play_key(p, KEY_UP, now);
 		}
-		if (d->map_ready && y >= MAP_Y && y < MAP_Y + MAP_H) {
+		if (d->map_ready && y >= MAP_Y && y < WIND_Y - 1) {
 			vec2 point;
 			point.x = fix_muli(d->map.ypp, x - d->map.left) + d->map.ypp / 2;
 			point.y = d->map.length - fix_muli(d->map.ypp, y - MAP_Y - d->map.top) - d->map.ypp / 2;
@@ -478,15 +750,24 @@ int dana_tap(const DanaPanels *d, Play *p, uint8_t pane, int16_t x, int16_t y, u
 		}
 	}
 	if (pane == DANA_RIGHT) {
-		if (p->view == PLAY_CARD && on_row(y, NAV_Y) && card_back(p))
+		if (p->view == PLAY_CARD && ON_ROW(NAV_Y) && card_back(p))
 			return play_key(p, p->card == CARD_VIEW ? KEY_CARD : KEY_BACK, now);
-		if (on_row(y, ACT_Y) || ((p->state == PS_UP || p->state == PS_DOWN) && on_row(y, DANA_METER_Y)))
+#ifdef PAR_CE
+		if (BOX_H > 13 && p->view == PLAY_CARD && p->card == CARD_BOOK) return 0;
+#endif
+		if (ON_ROW(ACT_Y) || ((p->state == PS_UP || p->state == PS_DOWN) && ON_ROW(METER_Y)))
 			return play_key(p, KEY_SELECT, now);
 		if (p->state != PS_AIM || p->cpu || p->view == PLAY_CARD) return 0;
-		if (on_row(y, CLUB_Y) && p->view == PLAY_SCENE) return play_dana_clubs(p);
-		if (on_row(y, SHAPE_Y) && p->view == PLAY_SCENE && p->club != CLUB_PT)
+		if (ON_ROW(CLUB_Y) && p->view == PLAY_SCENE) return play_dana_clubs(p);
+		if (ON_ROW(SHAPE_Y) && p->view == PLAY_SCENE && p->club != CLUB_PT)
 			return play_key(p, KEY_SHAPE, now);
-		if (on_row(y, NAV_Y)) {
+		if (ON_ROW(NAV_Y)) {
+#ifdef PAR_CE
+			if (BOX_H > 13 && p->view == PLAY_MAP && (x < 46 || !can_card(p)))
+				return play_key(p, KEY_DOWN, now);
+			if (BOX_H > 13 && !can_card(p) && !green_practice(p) && p->view == PLAY_SCENE)
+				return play_key(p, KEY_MAP, now);
+#endif
 			if (x < 46 && p->view == PLAY_SCENE) return play_key(p, KEY_MAP, now);
 			if (x >= 50 && (can_card(p) || (green_practice(p) && p->view == PLAY_SCENE)))
 				return play_key(p, KEY_CARD, now);

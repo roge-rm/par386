@@ -1,0 +1,10 @@
+name Granite Ridge
+tee Medal
+tee Club
+tee Forward
+holes 18
+scenery 12
+wind 11
+green 12
+terrain-mesh all putting bunkers water
+terrain-mesh 3 putting bunkers

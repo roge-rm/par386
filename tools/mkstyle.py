@@ -866,6 +866,15 @@ SETS = {
                                              tw=0.045, branches=3, sparse=0.14), 30),
         (OBJ_WALL, 0, stone_wall, 8),
         (OBJ_HOUSE, 0, lambda H, s: cottage(H, s, 1.9, 'grey', 0.97, 'slate', 'sand'), 24)],
+    10: [(OBJ_PINE, 0, lambda H, s: conifer(H, s, 0.64, 8, droop=0.58), 32),
+         (OBJ_BUSH, 0, lambda H, s: shrub(H, s, 1.9, 'tree', 22, flat=0.7, bright=0.11, spiky=True), 10),
+         (OBJ_HOUSE, 0, log_cabin, 20)],
+    11: [(OBJ_PALM, 0, lambda H, s: palm(H, s, 1.04, 14), 32),
+         (OBJ_BUSH, 0, lambda H, s: shrub(H, s, 1.5, 'tree', 18, 'red', 0.52), 10),
+         (OBJ_HOUSE, 0, lambda H, s: cottage(H, s, 1.8, 'grey', 0.95, 'thatch', 'sand'), 21)],
+    12: [(OBJ_PINE, 0, lambda H, s: conifer(H, s, 0.43, 6, bot=0.77, rag=0.19), 34),
+         (OBJ_ROCK, 0, lambda H, s: boulder(H, s, 1.65, 'rock', 4, 0.15), 13),
+         (OBJ_HOUSE, 0, lambda H, s: cottage(H, s, 1.85, 'rock', 0.84, 'slate', 'grey'), 25)],
 }
 
 # shared art for slots no set fills yet
@@ -873,7 +882,8 @@ SHARED = [(OBJ_STAND, 0, grandstand, (16, 48))]
 
 NAMES = {1: 'links', 2: 'Irish clifftop', 3: 'Japanese seaside', 4: 'Australian sandbelt',
          5: 'South African bush', 6: 'Canadian Rockies', 7: 'English heathland',
-         8: 'Gulf desert', 9: 'Algarve hillside'}
+         8: 'Gulf desert', 9: 'Algarve hillside', 10: 'Woodland valley', 11: 'Tropical islands',
+         12: 'Granite ridge'}
 
 
 def set_id(scenery, typ, variant, size):

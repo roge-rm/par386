@@ -1151,7 +1151,7 @@ def cascade_art(res, prev):
 
 
 def expansion_backdrop(style, width=1936):
-    """Full turn through the heath, dunes or coast."""
+    """A full turn, with the horizon four rows above the bottom."""
     height = 48
     y, x = np.ogrid[:height, :width]
     t = x * 2 * math.pi / width
@@ -1167,7 +1167,7 @@ def expansion_backdrop(style, width=1936):
         sun = 0.12 * np.sin(9 * t + 3 * np.sin(2 * t) + 1)
         idx[:] = np.where(y >= far, ramp_index('wall', 0.64 - (y - far) / 90, 0), idx)
         idx[:] = np.where(y >= dune, ramp_index('sand', 0.78 + sun - (y - dune) / 75, 0), idx)
-    else:
+    elif style == 9:
         coast = 35 - 9 * np.maximum(0, np.sin(2 * t + 1)) + 2 * np.sin(13 * t)
         cliffs = y >= coast + 3
         idx[:] = np.where(y >= 35, ramp_index('water', 0.7 - (y - 35) / 96, 0), idx)
@@ -1175,6 +1175,42 @@ def expansion_backdrop(style, width=1936):
         shade = 0.68 - 0.10 * np.sin((y - coast) * 1.2) - (y - coast) / 100
         idx[:] = np.where(land & (y >= coast), np.where(cliffs, ramp_index('wall', shade, 0),
                                                         ramp_index('far', shade - 0.2, 0)), idx)
+    elif style == 11:
+        # Broad channels separate the outer islands. The reef catches the light.
+        d = x * 360 / width
+        island = np.maximum.reduce([h * dbump(d, c, w, 0.65)
+                                    for c, w, h in ((28, 19, 13), (49, 12, 8), (113, 18, 17),
+                                                    (152, 9, 6), (226, 42, 12), (301, 22, 10))])
+        coast = 34 - island + 3 * (pnoise(1, width, 8, 280) - 0.5)
+        idx[:] = np.where(y >= coast, ramp_index('far', 0.71 - (y - coast) / 34, 0), idx)
+        idx[:] = np.where((y == 34) & (island > 1), ramp_index('sand', 0.95, 0), idx)
+        sparkle = pnoise(height, width, 1, 216, 14)
+        sea = 0.56 + (y - 35) / 28 + 0.15 * (sparkle - 0.5)
+        idx[:] = np.where(y >= 35, ramp_index('water', sea, 0), idx)
+        idx[(y >= 37) & (sparkle > 0.91)] = ramp_index('grey', 0.96, 0)
+        for cx in (76, 178, 281, 347):
+            u = x - round(cx * width / 360)
+            sail = (y >= 24) & (y <= 34) & (u >= 0) & (2 * u <= y - 24)
+            idx[sail] = ramp_index('grey', 1, 0)
+            idx[(y == 35) & (u >= -3) & (u <= 6)] = ramp_index('far', 0.23, 0)
+    elif style in (10, 12):
+        # The nearer pines overlap two ridges, leaving gaps down the valley.
+        hill = 18 + 6 * np.sin(4 * t) + 2 * np.cos(11 * t) + 3 * pnoise(1, width, 14, style)
+        idx[:] = np.where(y >= hill, ramp_index('far', 0.84 - (y - hill) / 120, 0), idx)
+        if style == 10:
+            canopy = 28 + 6 * np.sin(5 * t + 2) - 6 * pnoise(1, width, 9, 317)
+            idx[:] = np.where(y >= canopy, ramp_index('far', 0.44 + (y - canopy) / 74, 0), idx)
+        else:
+            # Slabs of pale granite with dark vertical clefts on the shaded side.
+            ridge = 32 - 24 * np.maximum(0, np.cos(5 * t)) ** 0.55
+            ridge += 4 * np.sin(13 * t) + 5 * (pnoise(1, width, 12, 482) - 0.5)
+            sun = 0.55 - 0.19 * np.sin(5 * t) + 0.25 * (pnoise(1, width, 16, 483) - 0.5)
+            light = sun - (y - ridge) / 100 - 0.25 * (pnoise(1, width, 5, 484) < 0.16)
+            idx[:] = np.where(y >= ridge, ramp_index('rock', light, 0), idx)
+        foot = 39 + 4 * np.sin(7 * t + 1)
+        needles = 1 - np.abs((x * 242 / width + 0.6 * np.sin(71 * t)) % 2 - 1)
+        line = foot - needles * (4 + 11 * pnoise(1, width, 8, 315))
+        idx[:] = np.where(y >= line, ramp_index('pine', 0.38 + 0.25 * needles, 0), idx)
     return idx
 
 
@@ -1216,7 +1252,7 @@ def main():
     banksia_art(res, prev)
     croc_art(res, prev)
     cascade_art(res, prev)
-    for style in (7, 8, 9):
+    for style in range(7, 13):
         big = expansion_backdrop(style)
         for k, idx in enumerate((half(big), big)):
             rid = 1000 + 10 * style + k

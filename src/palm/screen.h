@@ -3,7 +3,11 @@
 #ifndef SCREEN_H
 #define SCREEN_H
 
+#ifdef PAR_CE
+#include "platform.h"
+#else
 #include <PalmOS.h>
+#endif
 #include "gfx.h"
 #include "ui.h"
 
@@ -28,8 +32,13 @@ void SEC_DANA ScreenDanaShow(Boolean right, Int16 y, Int16 h);
 /* Makes the next Make fail, once more for each call, to test the above. */
 void ScreenFailNext(void);
 #endif
+#ifdef PAR_CE
+/* Convert client pixels to game units. Ignore taps outside the picture. */
+int ScreenPoint(Int16 *x, Int16 *y);
+#else
 /* The input area policy for the main form on devices that can close it. */
 void ScreenFormInit(FormType *frm);
+#endif
 /* Copies a rectangle of gS (pixels) to the display, or all of it. */
 void ScreenShow(const URect *d);
 void ScreenShowAll(void);

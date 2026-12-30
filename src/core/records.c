@@ -83,8 +83,19 @@ static const char *const event_names[][2] = {
 	{ "Cascade Springs", "Cascade Open" },
 	{ "Bracken Mere", "Bracken Trophy" },
 	{ "Saffron Dunes", "Saffron Open" },
-	{ "Falesia Grove", "Falesia Cup" }
+	{ "Falesia Grove", "Falesia Cup" },
+	{ "Fern Hollow", "Fern Trophy" },
+	{ "Coral Keys", "Coral Open" },
+	{ "Granite Ridge", "Granite Cup" }
 };
+
+int rec_course_order(const char *a, const char *b, int alphabetical)
+{
+	if (!alphabetical) return 0;
+	if (same(a, "Par386 Fern Hollow") || same(b, "Par386 Granite Ridge")) return -1;
+	if (same(b, "Par386 Fern Hollow") || same(a, "Par386 Granite Ridge")) return 1;
+	return alphabetical;
+}
 
 const char *rec_event_name(const char *course)
 {

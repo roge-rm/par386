@@ -10,12 +10,6 @@
 
 #include "hole.h"
 
-#ifdef __palmos__
-#define SEC_BALL __attribute__((section("ball")))
-#else
-#define SEC_BALL
-#endif
-
 #define BALL_STEP_SHIFT  5      /* 32 steps a second */
 #define BALL_FLY_EVERY   2      /* a path point every 2 steps in the air (1/16 s) */
 #define BALL_ROLL_EVERY  4      /* and every 4 on the ground (1/8 s) */

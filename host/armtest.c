@@ -684,6 +684,7 @@ static void curved_green_ways(const RenderView *v)
 	CHECK(render_green_step(work, NULL, 0) == 1);
 	render_terra_use(via_terra);
 	CHECK(render_green_curves_begin(&s2, &green, work) == 0);
+	CHECK(s2.smooth_y1 == (v->hole->terrain_mesh.data ? RENDER_VIEW_H(&s2) * s2.scale : 0));
 	do {
 		done = render_green_step(work, tick, tclock);
 	} while (!done && ++steps < 100000);
@@ -768,6 +769,52 @@ static void edge_word_ways(void)
 	CHECK(memcmp(a.marks, b.marks, WIDTH * EDGE_MARK_ROWS) == 0);
 }
 
+static void packed_sky_ways(void)
+{
+	enum { WIDTH = 16, HEIGHT = 6, STRIDE = 5 };
+	uint8_t pat[1024], strip[32], row[32], plain[STRIDE * HEIGHT], packed[STRIDE * HEIGHT];
+	int16_t ybuf[WIDTH];
+	int i, bw, off;
+
+	for (i = 0; i < 1024; i++) pat[i] = (uint8_t)(i * 73 + 19);
+	for (i = 0; i < WIDTH; i++) ybuf[i] = HEIGHT;
+	for (bw = 1; bw <= 23; bw++) {
+		/* A literal row, a transparent row and a truncated literal. */
+		strip[0] = (uint8_t)(bw - 1);
+		for (i = 0; i < bw; i++) strip[i + 1] = (uint8_t)(i % 3 ? 0 : 17 + i);
+		strip[bw + 1] = (uint8_t)(1 - bw);
+		strip[bw + 2] = 0;
+		strip[bw + 3] = (uint8_t)(bw - 1);
+		for (off = 0; off < bw; off++) {
+			TerraSky a = {0}, b;
+			memset(plain, 0x55, sizeof plain);
+			memset(packed, 0x55, sizeof packed);
+			a.bits = plain;
+			a.bk = strip;
+			a.len = bw + 4;
+			a.row = row;
+			a.ybuf = ybuf;
+			a.pat2 = pat;
+			a.rb = STRIDE;
+			a.w = WIDTH;
+			a.y1 = HEIGHT;
+			a.yh = 4;
+			a.off = off;
+			a.bw = bw;
+			a.bh = 3;
+			a.btop = 1;
+			a.lg = 1;
+			b = a;
+			b.bits = packed;
+			b.ybuf = NULL;
+			terra_sky(&a);
+			terra_sky(&b);
+			CHECK(memcmp(plain, packed, sizeof plain) == 0);
+			CHECK(b.pos == a.pos && b.bw == 0 && b.px == a.px);
+		}
+	}
+}
+
 static void terra_tests(const char *pdbpath, const char *artdir)
 {
 	uint8_t *pdb, *hrec, row[SURF_ROW_MAX];
@@ -809,6 +856,7 @@ static void terra_tests(const char *pdbpath, const char *artdir)
 	tturf = lowalloc(TERRA_MESH_TRIS * TT_TURF_SIZE);
 	tuser = lowalloc(TERRA_ARG_SIZE);
 	edge_word_ways();
+	packed_sky_ways();
 	tface_job = lowalloc(TMF_SIZE);
 	tface_points = lowalloc(UINT8_MAX * MP_SIZE);
 	tface_order = lowalloc(TERRA_MESH_TRIS * 2);
@@ -898,6 +946,7 @@ static void terra_tests(const char *pdbpath, const char *artdir)
 			memcpy(bad, pdb + start, end - start);
 			bad[face] = bad[face + 1];
 			mesh_check_ways(&h, bad, end - start, NULL);
+			curved_green_ways(&v);
 			v.ball = h.tees[0].pos;
 			v.aim = iatan2(h.aim.y - v.ball.y, h.aim.x - v.ball.x);
 			mesh_ways(&v, &art[1]);

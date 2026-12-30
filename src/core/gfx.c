@@ -83,29 +83,75 @@ static inline SEC_UI void put(const Surface *s, uint8_t *p, int16_t x, uint8_t v
 	*p = (uint8_t)((*p & ~m) | ((v << sh) & m));
 }
 
+static void SEC_BALL solid8(Surface *s, int16_t x, int16_t y, int16_t w, int16_t h, uint8_t c)
+{
+#ifdef __palmos__
+	if (w == s->rowBytes) {
+		MemSet(rowp(s, y), MULU16(w, h), c);
+		return;
+	}
+#endif
+	while (h--) {
+		uint8_t *p = rowp(s, y++) + x;
+		int16_t n = w;
+#ifdef __palmos__
+		if (w >= 64) {
+			MemSet(p, w, c);
+			continue;
+		}
+#endif
+		while (n--) *p++ = c;
+	}
+}
+
 void gfx_fill(Surface *s, int16_t x, int16_t y, int16_t w, int16_t h, uint8_t c)
 {
 	int16_t x1 = x + w, y1 = y + h, i, j;
-	uint8_t ppb = (uint8_t)(8 >> s->lg), d = (uint8_t)(1 << s->lg);
+	uint16_t first, last;
+	uint8_t left, right, a, b, d;
 
 	if (x < 0) x = 0;
 	if (y < 0) y = 0;
 	if (x1 > s->w) x1 = s->w;
 	if (y1 > s->h) y1 = s->h;
-	if (x >= x1) return;
-	for (j = y; j < y1; j++) {
-		uint8_t *p = rowp(s, j);
-		uint8_t a = (j & 1) ? s->pb[c] : s->pa[c], b = (j & 1) ? s->pa[c] : s->pb[c], pat = 0, k;
-		i = x;
-		if (s->lg == 3) {
-			for (; i < x1; i++) p[i] = (i & 1) ? b : a;
-			continue;
+	if (x >= x1 || y >= y1) return;
+	a = s->pa[c];
+	b = s->pb[c];
+	if (s->lg == 3) {
+		if (a == b) {
+			solid8(s, x, y, x1 - x, y1 - y, a);
+			return;
 		}
-		/* Odd pixels up to a byte edge, whole bytes, then the rest. */
-		for (k = 0; k < ppb; k++) pat = (uint8_t)((pat << d) | ((k & 1) ? b : a));
-		for (; i < x1 && (i & (ppb - 1)); i++) put(s, p, i, (i & 1) ? b : a);
-		for (; i + ppb <= x1; i += ppb) p[(uint16_t)i >> (3 - s->lg)] = pat;
-		for (; i < x1; i++) put(s, p, i, (i & 1) ? b : a);
+		for (j = y; j < y1; j++) {
+			uint8_t *p = rowp(s, j);
+			for (i = x; i < x1; i++) p[i] = ((i ^ j) & 1) ? b : a;
+		}
+		return;
+	}
+	/* Build both checker rows and the two end masks once per rectangle. */
+	first = (uint16_t)x << s->lg;
+	last = ((uint16_t)x1 << s->lg) - 1;
+	left = (uint8_t)(0xff >> (first & 7));
+	right = (uint8_t)(0xffU << (7 - (last & 7)));
+	first >>= 3;
+	last >>= 3;
+	if (first == last) left &= right;
+	d = (uint8_t)(1 << s->lg);
+	i = (a << d) | b;
+	b = (uint8_t)((b << d) | a);
+	a = (uint8_t)i;
+	for (d <<= 1; d < 8; d <<= 1) {
+		a |= a << d;
+		b |= b << d;
+	}
+	for (j = y; j < y1; j++) {
+		uint8_t *p = rowp(s, j), *end = p + last;
+		uint8_t pat = (j & 1) ? b : a;
+		p += first;
+		*p = (uint8_t)((*p & ~left) | (pat & left));
+		if (p == end) continue;
+		while (++p < end) *p = pat;
+		*p = (uint8_t)((*p & ~right) | (pat & right));
 	}
 }
 
@@ -137,6 +183,48 @@ static void SEC_UI text2(Surface *s, int16_t x, int16_t y, const uint8_t *g, uin
 	}
 }
 
+static const uint8_t exp2[4] = { 0, 15, 240, 255 };
+
+/* Two glyph bits select the nibbles to replace in each byte. */
+static void SEC_BALL text4(Surface *s, int16_t x, int16_t y, const uint8_t *g, uint8_t c)
+{
+	int16_t r;
+	uint8_t a = s->pa[c], b = s->pb[c];
+	uint8_t even = (uint8_t)((a << 4) | b), odd = (uint8_t)((b << 4) | a);
+
+	for (r = 0; r < 8; r++, y++) {
+		uint16_t row = g[r];
+		uint8_t *p, pat, n;
+		if (!row || y < 0 || y >= s->h) continue;
+		p = rowp(s, y) + ((uint16_t)x >> 1);
+		pat = (y & 1) ? odd : even;
+		if (x & 1) row <<= 1;
+		for (n = 4 + (x & 1); n; n--) {
+			uint8_t m = exp2[row & 3];
+			p[n - 1] = (uint8_t)((p[n - 1] & ~m) | (pat & m));
+			row >>= 2;
+		}
+	}
+}
+
+static void SEC_BALL text8(Surface *s, int16_t x, int16_t y, const uint8_t *g, uint8_t rows, uint8_t c)
+{
+	int16_t r;
+	for (r = 0; r < rows; r++, y++) {
+		uint8_t row = g[r], *p;
+		if (!row || y < 0 || y >= s->h) continue;
+		p = rowp(s, y) + x;
+		while (row) {
+			if (row & 0x80) {
+				*p = c;
+				if (rows == 16) p[1] = c;
+			}
+			p += rows == 16 ? 2 : 1;
+			row <<= 1;
+		}
+	}
+}
+
 void gfx_text(Surface *s, int16_t x, int16_t y, const char *t, int16_t n, uint8_t c)
 {
 	int16_t k, r, b, px, py;
@@ -147,8 +235,13 @@ void gfx_text(Surface *s, int16_t x, int16_t y, const char *t, int16_t n, uint8_
 		const uint8_t *g;
 		if (ch < FONT_FIRST || ch >= FONT_FIRST + FONT_COUNT) ch = '?';
 		g = big ? font16 + (ch - FONT_FIRST) * 16 : font8 + (ch - FONT_FIRST) * 8;
-		if (s->lg == 1 && !big && x >= 0 && x + 8 <= s->w) {
-			text2(s, x, y, g, c);
+		if (s->lg == 3 && s->pa[c] == s->pb[c] && x >= 0 && x + rows <= s->w) {
+			text8(s, x, y, g, rows, s->pa[c]);
+			continue;
+		}
+		if (!big && (s->lg == 1 || s->lg == 2) && x >= 0 && x + 8 <= s->w) {
+			if (s->lg == 2) text4(s, x, y, g, c);
+			else text2(s, x, y, g, c);
 			continue;
 		}
 		for (r = 0; r < rows; r++) {
@@ -215,6 +308,11 @@ int16_t gfx_ball_h(void) { return BALL_H; }
 /* 2-bit picture pixels at other depths, as the IIIx shows its greys (light
  * grey near white): 1 bit keeps only black, 4 bits and colour use those greys. */
 static const uint8_t pic2to4[4] = { 0, 1, 3, 15 };
+/* Two pic2to4 pixels packed into one byte, indexed by a source nibble. */
+static const uint8_t pic2to4_pair[16] = {
+	0x00, 0x01, 0x03, 0x0f, 0x10, 0x11, 0x13, 0x1f,
+	0x30, 0x31, 0x33, 0x3f, 0xf0, 0xf1, 0xf3, 0xff
+};
 static const uint8_t pic2to8[4] = { 0, PAL_GREY + 7, PAL_GREY + 6, 255 };
 
 /* One unpacked picture row at another depth (bd), or an 8-bit 320 wide row
@@ -231,6 +329,15 @@ static void SEC_UI pic_row(Surface *s, int16_t y, const uint8_t *src, uint16_t r
 		return;
 	}
 	n = (int16_t)(rb << 2);
+	if (sc == 1 && s->depth == 4 && !(s->ox & 1) && s->ox + n <= s->w) {
+		uint8_t *q = p + (s->ox >> 1);
+		while (rb--) {
+			uint8_t v = *src++;
+			*q++ = pic2to4_pair[v >> 4];
+			*q++ = pic2to4_pair[v & 15];
+		}
+		return;
+	}
 	if (sc == 2 && s->depth == 4 && !(s->ox & 1) && s->ox + 2 * n <= s->w) {
 		/* a byte a pixel */
 		uint8_t *q = p + (s->ox >> 1);
@@ -269,7 +376,8 @@ static int SEC_UI pic_band(Surface *s, const uint8_t *d, uint32_t len, uint8_t c
 	/* the picture's own depth goes straight in; 2 bits can go to 1, 4 or 8,
 	 * and doubled at scale 2 (dbl), and 8 bits at 320 to 8 bits at 160 */
 	dbl = (uint8_t)(bd == 2 && s->scale == 2);
-	conv = bd != s->depth || dbl || (bd == 8 && s->scale == 1 && rb > (uint16_t)s->w);
+	conv = bd != s->depth || dbl ||
+	       (bd == 8 && s->scale == 1 && !crop && rb > (uint16_t)(s->w - s->ox));
 	if (conv && !(bd == 2 && s->depth != 16) && !(bd == 8 && s->depth == 8 && s->scale == 1 && rb <= 320))
 		return -1;
 	if (crop) {

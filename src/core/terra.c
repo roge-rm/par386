@@ -12,8 +12,12 @@ static inline uint16_t tile_u16(const uint8_t *p)
 }
 
 /* Find the 24-yard cycle that agrees with the baked dark and light faces. */
-static inline uint32_t mesh_mow_phases(uint32_t phases, const uint8_t *vertices,
-                                       const uint8_t *face)
+#ifdef __m68k__
+static uint32_t SEC_CARD
+#else
+static inline uint32_t
+#endif
+mesh_mow_phases(uint32_t phases, const uint8_t *vertices, const uint8_t *face)
 {
 	int32_t sum = (int16_t)tile_u16(vertices + face[0] * 6 + 2) +
 	              (int32_t)(int16_t)tile_u16(vertices + face[1] * 6 + 2) +
@@ -54,12 +58,22 @@ void terra_mesh_check(TerraMeshCheck *mesh)
 		    ((uint32_t)tile_u16(d + 12) << 16 | tile_u16(d + 14)) != end || bytes > size - end) return;
 		vertices = p = data + end;
 		end += bytes;
-		for (k = 0; k < nv; k++, p += 6) {
+#ifdef __m68k__
+		/* A five-byte face can put the next tile on an odd address.
+		 * All six-byte vertices within a tile have the same alignment. */
+		if (!((uintptr_t)p & 1)) {
+			for (k = nv; k; k--, p += 6) {
+				const int16_t *v = (const int16_t *)p;
+				if (v[0] < x0 || v[0] > x1 || v[1] < y0 || v[1] > y1) return;
+			}
+		} else
+#endif
+		for (k = nv; k; k--, p += 6) {
 			int16_t x = (int16_t)tile_u16(p), y = (int16_t)tile_u16(p + 2);
 			if (x < x0 || x > x1 || y < y0 || y > y1) return;
 		}
-		for (k = 0; k < nt; k++, p += 5) {
-			if (p[0] >= nv || p[1] >= nv || p[2] >= nv ||
+		for (k = nt; k; k--, p += 5) {
+			if (p[0] >= (uint8_t)nv || p[1] >= (uint8_t)nv || p[2] >= (uint8_t)nv ||
 			    p[0] == p[1] || p[1] == p[2] || p[2] == p[0] ||
 			    p[3] >= SURF_COUNT || p[4] > (PAL_RAMP_N - 1) * 16) return;
 			if (p[3] == SURF_FAIRWAY && (phases & (phases - 1)))
@@ -203,23 +217,36 @@ static inline int16_t grass_patch(const int8_t *noise, uint16_t cell, uint16_t r
 	return noise[((row & 15) << 4) + (cell & 15)];
 }
 
-static void SEC_CARD packed_run(uint8_t *row, int16_t x, int16_t end, uint8_t ink)
-{
-	uint8_t *p = row + (x >> 2), *last = row + ((end - 1) >> 2);
-	uint8_t left = (uint8_t)(255U >> ((x & 3) * 2));
-	uint8_t right = (uint8_t)(255U << (((4 - end) & 3) * 2));
+/* Inlined on the 68k, where gcc 2.95 won't by itself; the ARM build stays as it is. */
+#ifdef __m68k__
+#define INL68 __inline__
+#else
+#define INL68
+#endif
 
-	if (p == last) {
-		uint8_t mask = (uint8_t)(left & right);
-		*p = (uint8_t)((*p & ~mask) | (ink & mask));
+/* Both endpoints are included. Most distant faces cover a single pixel. */
+static INL68 void SEC_CARD packed_run(uint8_t *row, int16_t x, int16_t last_x, uint8_t ink)
+{
+	uint8_t *p = row + (x >> 2), *last;
+	uint8_t left, right;
+
+	if (x == last_x) {
+		left = (uint8_t)(0xc0U >> ((x & 3) * 2));
 	} else {
-		*p = (uint8_t)((*p & ~left) | (ink & left));
-		for (p++; p < last; p++) *p = ink;
-		*p = (uint8_t)((*p & ~right) | (ink & right));
+		last = row + (last_x >> 2);
+		left = (uint8_t)(255U >> ((x & 3) * 2));
+		right = (uint8_t)(255U << ((3 - (last_x & 3)) * 2));
+		if (p == last) left &= right;
+		else {
+			*p ^= (*p ^ ink) & left;
+			for (p++; p < last; p++) *p = ink;
+			left = right;
+		}
 	}
+	*p ^= (*p ^ ink) & left;
 }
 
-static void SEC_CARD compact_grass_span(const TerraTris *t, uint8_t *row, uint8_t base,
+static void SEC_BALL compact_grass_span(const TerraTris *t, uint8_t *row, uint8_t base,
                                        int16_t light, int16_t x, int16_t end, int16_t y)
 {
 	const int8_t *noise = t->noise;
@@ -243,7 +270,7 @@ static void SEC_CARD compact_grass_span(const TerraTris *t, uint8_t *row, uint8_
 		if (stop - x == 8) {
 			uint8_t *p = row + (x >> 2);
 			p[0] = p[1] = ink;
-		} else packed_run(row, x, stop, ink);
+		} else packed_run(row, x, stop - 1, ink);
 		x = stop;
 	}
 }
@@ -345,13 +372,6 @@ static void SEC_CORE tput(uint8_t lg, const uint8_t *pat2, const uint8_t *grey, 
 #define DIV(a, b) ((a) / (b))
 #endif
 
-/* Inlined on the 68k, where gcc 2.95 won't by itself; the ARM build stays as it is. */
-#ifdef __m68k__
-#define INL68 __inline__
-#else
-#define INL68
-#endif
-
 #define PUT(t, p, x, y, c) tput((t)->lg, (t)->pat2, (t)->grey, (t)->bayer, p, x, y, c)
 
 static __inline__ uint16_t SEC_CORE grey4_tone(uint8_t light)
@@ -362,9 +382,69 @@ static __inline__ uint16_t SEC_CORE grey4_tone(uint8_t light)
 
 static __inline__ uint8_t SEC_CORE grey4_pair(uint16_t a, uint16_t b, const uint8_t *dith)
 {
-	a = (uint16_t)((a + (dith[0] << 4)) >> 8);
-	b = (uint16_t)((b + (dith[1] << 4)) >> 8);
-	return (uint8_t)((a << 4) | b);
+	a = (a >> 4) + dith[0];
+	b = (b >> 4) + dith[1];
+	return (uint8_t)((a & 240) | (b >> 4));
+}
+
+/* A row repeats every two bytes. Drop the four low bits of the tone
+ * before adding the Bayer values, which are in sixteenths of a shade. */
+static INL68 void SEC_BALL grey4_span(uint8_t *row, const uint8_t *dith, uint8_t light,
+                                int16_t x, int16_t end)
+{
+	uint16_t t = grey4_tone(light) >> 4;
+	uint8_t *p = row + (x >> 1);
+	int16_t n = end - x;
+	uint8_t a, b;
+	const uint8_t *d;
+
+	if (x & 1) {
+		*p = (uint8_t)((*p & 240) | ((t + dith[x & 3]) >> 4));
+		if (!--n) return;
+		p++;
+		x++;
+	}
+	if (n == 1) {
+		*p = (uint8_t)((*p & 15) | ((t + dith[x & 2]) & 240));
+		return;
+	}
+	d = dith + (x & 2);
+	a = (uint8_t)(((t + d[0]) & 240) | ((t + d[1]) >> 4));
+	if (n > 2) {
+		d = dith + ((x ^ 2) & 2);
+		b = (uint8_t)(((t + d[0]) & 240) | ((t + d[1]) >> 4));
+#ifdef __m68k__
+		if (n >= 8) {
+			uint32_t repeat;
+			if ((uintptr_t)p & 1) {
+				uint8_t tmp = a;
+				*p++ = a;
+				n -= 2;
+				a = b;
+				b = tmp;
+			}
+			repeat = ((uint16_t)a << 8) | b;
+			repeat |= repeat << 16;
+			while (n >= 8) {
+				*(uint32_t *)p = repeat;
+				p += 4;
+				n -= 8;
+			}
+		}
+#endif
+		while (n >= 4) {
+			*p++ = a;
+			*p++ = b;
+			n -= 4;
+		}
+		if (n == 3) {
+			*p++ = a;
+			a = b;
+			n = 1;
+		}
+	}
+	if (n == 2) *p = a;
+	else if (n) *p = (uint8_t)((*p & 15) | (a & 240));
 }
 
 /* Four repeating shades fill whole bytes between the two clipped edges. */
@@ -379,14 +459,11 @@ void terra_grey_span(uint8_t *row, const uint8_t *pat2, const uint8_t *grey,
 	int16_t first = x >> shift, last = (end - 1) >> shift, i;
 
 	if (lg == 2) {
-		const uint8_t *dith = bayer + ((y & 3) << 2);
-		uint16_t tone = grey4_tone(grey[ink]);
-		pattern[0] = grey4_pair(tone, tone, dith);
-		pattern[1] = grey4_pair(tone, tone, dith + 2);
-	} else {
-		for (i = 0; i < 4; i++)
-			tput(lg, pat2, grey, bayer, pattern + (i >> shift), i, y, ink);
+		grey4_span(row, bayer + ((y & 3) << 2), grey[ink], x, end);
+		return;
 	}
+	for (i = 0; i < 4; i++)
+		tput(lg, pat2, grey, bayer, pattern + (i >> shift), i, y, ink);
 	if (!lg) pattern[0] |= pattern[0] >> 4;
 	if (first == last) left &= right;
 	row[first] = (uint8_t)((row[first] & ~left) | (pattern[first & (lg != 0)] & left));
@@ -866,30 +943,7 @@ void terra_row(TerraRow *t)
 #undef SHADE
 
 
-#ifdef __m68k__
-/* Projected coordinates fit in ±8191 pixels. Split the 16.16
- * numerator into two word divides when the edge needs a slope. */
-static int32_t SEC_CARD tri_slope(int16_t dx, uint16_t dy)
-{
-	uint32_t whole = 0, fraction, result;
-	uint16_t magnitude;
-
-	if (!dx) return 0;
-	if (dy == 1) return (int32_t)dx * 65536L;
-	if (dy == 2) return (int32_t)dx * 32768L;
-	magnitude = (uint16_t)(dx < 0 ? -(int32_t)dx : dx);
-	fraction = (uint32_t)magnitude << 16;
-	if (magnitude >= dy) {
-		/* DIVU packs the remainder above the 16-bit quotient. */
-		whole = magnitude;
-		__asm__ ("divu.w %1,%0" : "+d" (whole) : "d" (dy) : "cc");
-		fraction = whole & 0xffff0000UL;
-	}
-	__asm__ ("divu.w %1,%0" : "+d" (fraction) : "d" (dy) : "cc");
-	result = ((uint32_t)(uint16_t)whole << 16) | (uint16_t)fraction;
-	return dx < 0 ? -(int32_t)result : (int32_t)result;
-}
-#else
+#ifndef __m68k__
 static inline int32_t tri_slope(int16_t dx, uint16_t dy)
 {
 	if (!dx || dy == 1) return (int32_t)dx * 65536L;
@@ -1139,23 +1193,42 @@ static void SEC_CARD flat_span(uint8_t *row, const uint8_t *dither, int16_t x, i
 	for (; x < end; x++) row[x] = flat_ink(lv, base, dither[x & 3]);
 }
 
-void terra_tris_mottle(const TerraTris *tt, const int8_t *mottle)
+/* Keep the low bits of the slope light on grey screens. Compress the
+ * mowing bands and lift distant grass towards the sky. */
+static INL68 int16_t SEC_BALL grey_light(uint8_t base, int16_t lv)
+{
+	int16_t tone;
+	if (base == PAL_ROUGH) tone = 91 + ((lv - 70) >> 1);
+	else if (base == PAL_DEEP_ROUGH) tone = 69 + ((lv - 94) >> 1);
+	else if (base == PAL_FIRST_CUT) tone = 119 + ((lv - 62) >> 1);
+	else if (base == PAL_FAIRWAY) tone = 151 + ((lv - MOW_MID) >> 1);
+	else if (base == PAL_GREEN) tone = 184 + ((lv - 63) >> 1);
+	else if (base == PAL_FRINGE) tone = 156 + ((lv - 53) >> 1);
+	else if (base == PAL_TEE) tone = 141 + ((lv - 62) >> 1);
+	else return 0;
+	return tone < 32 ? 32 : tone > 217 ? 217 : tone;
+}
+
+static __inline__ void SEC_CARD draw_faces(const TerraTris *tt, const int8_t *mottle,
+                                            int16_t *cuts, int16_t top, uint8_t lg, int grey2, int grey4)
 {
 	const uint8_t *bayer = tt->bayer;
+	const TerraTri *q = tt->tri;
 	int16_t i, vh = tt->vh, w = tt->w;
 	uint16_t stride = tt->rb;
-	uint8_t lg = tt->lg;
 
-	for (i = 0; i < tt->n; i++) {
-		const TerraTri *q = &tt->tri[i];
+	if (vh <= 0 || w <= 0) return;
+	for (i = 0; i < tt->n; i++, q++) {
 		int32_t xl, xr, dl, dr, d2;
 		int16_t y, y0, ym, y1, x, xa, xb, ax, ay, bx, by, cx, cy, tx, ty, lv = q->lv;
 		uint8_t base = (uint8_t)q->base;
-		const uint8_t *compact = lg == 1 ? tt->pat2 + ((uint16_t)(base + ((lv + 8) >> 4)) << 2) : 0;
-		int water = base == PAL_WATER && tt->noise;
+		const uint8_t *compact = grey2 ? tt->pat2 + ((uint16_t)(base + ((lv + 8) >> 4)) << 2) : 0;
+		int water = !grey4 && base == PAL_WATER && tt->noise;
 		int grass = compact && tt->noise &&
 		            ((base >= PAL_ROUGH && base <= PAL_DEEP_ROUGH) || base == PAL_TEE);
-		uint32_t offset;
+		int16_t grey = 0;
+		uint8_t ink = 0;
+		uint8_t *row;
 		TurfPaint turf;
 		int shaded = 0;
 
@@ -1167,14 +1240,34 @@ void terra_tris_mottle(const TerraTris *tt, const int8_t *mottle)
 		if (cy < ay) { tx = ax; ty = ay; ax = cx; ay = cy; cx = tx; cy = ty; }
 		if (cy < by) { tx = bx; ty = by; bx = cx; by = cy; cx = tx; cy = ty; }
 		y0 = ay; ym = by; y1 = cy;
-		if (y1 <= y0 || y1 < 0 || y0 >= vh) continue;
+		if (y1 <= y0 || y1 <= 0 || y0 >= vh) continue;
+		if (grey4 && tt->noise) grey = grey_light(base, lv);
+		if (!grey && (grey4 || lg == 0)) {
+			int16_t level = (int16_t)((lv + 8) >> 4);
+			if (level > PAL_RAMP_N - 1) level = PAL_RAMP_N - 1;
+			ink = (uint8_t)(base + level);
+			if (grey4) ink = tt->grey[ink];
+		}
 		if (lg == 3 && tt->turf &&
 		    ((base >= PAL_ROUGH && base <= PAL_SAND) || base == PAL_TEE))
 			shaded = turf_setup(&turf, q, &tt->turf[i], tt->noise, tt->mow_phase);
+#ifndef __arm__
+		/* The bottom row is excluded. A single row covers just the top edge or point. */
+		if (y1 == y0 + 1) {
+			xl = xr = dl = dr = 0;
+			y = y0;
+			row = tt->bits + MULU16(y, stride);
+			xa = ym == y0 ? bx : ax;
+			xb = ax;
+			goto clip_span;
+		}
+#endif
 		d2 = tri_slope(cx - ax, y1 - y0);
-		xl = (int32_t)ax * 65536L;
+		/* Bias the edges once to round each span to the nearest pixel. */
+		xl = (int32_t)ax * 65536L + 32768L;
 		xr = xl;
-		dl = ym > y0 ? tri_slope(bx - ax, ym - y0) : 0;
+		/* A one-row side only draws its starting point. */
+		dl = ym > y0 + 1 ? tri_slope(bx - ax, ym - y0) : 0;
 		dr = d2;
 		/* rows above the view only move the edges on */
 		y = y0;
@@ -1184,34 +1277,39 @@ void terra_tris_mottle(const TerraTris *tt, const int8_t *mottle)
 			xr += dr * k;
 			if (ym < 0 && cy > ym) {
 				dl = tri_slope(cx - bx, cy - ym);
-				xl = (int32_t)bx * 65536L + dl * (-ym);
+				xl = (int32_t)bx * 65536L + 32768L + dl * (-ym);
 			}
 			y = 0;
 		}
 		if (y1 > vh) y1 = vh;
-		offset = MULU16(y, stride);
-		for (; y < y1; y++, offset += stride) {
-			uint8_t *row = tt->bits + offset;
-
+		row = tt->bits + MULU16(y, stride);
+		for (;;) {
 			if (y == ym) {
 				/* the short side turns at b */
-				xl = (int32_t)bx * 65536L;
-				dl = tri_slope(cx - bx, cy - ym);
+				xl = (int32_t)bx * 65536L + 32768L;
+				dl = cy > ym + 1 ? tri_slope(cx - bx, cy - ym) : 0;
 			}
-			xa = (int16_t)((xl + 32768L) >> 16);
-			xb = (int16_t)((xr + 32768L) >> 16);
-			if (xa > xb) { x = xa; xa = xb; xb = x; }
-			if (xa < 0) xa = 0;
-			if (xb > w - 1) xb = (int16_t)(w - 1);
+			xa = (int16_t)(xl >> 16);
+			xb = (int16_t)(xr >> 16);
 			xl += dl;
 			xr += dr;
-			if (xa > xb) continue;
-			if (compact) {
+#ifndef __arm__
+clip_span:
+#endif
+			if ((grey2 || grey4) && xa == xb) {
+				if ((uint16_t)xa >= (uint16_t)w) goto next_row;
+			} else {
+				if (xa > xb) { x = xa; xa = xb; xb = x; }
+				if (xa < 0) xa = 0;
+				if (xb >= w) xb = (int16_t)(w - 1);
+				if (xa > xb) goto next_row;
+			}
+			if (grey2) {
 				if (water) terra_water_packed(row, tt->noise, xa, xb + 1, y);
 				else if (grass && y > 90)
 					compact_grass_span(tt, row, base, lv, xa, xb + 1, y);
 				else
-					packed_run(row, xa, xb + 1, compact[y & 3]);
+					packed_run(row, xa, xb, compact[y & 3]);
 			} else if (lg == 3) {
 				const uint8_t *tb = bayer + ((y & 3) << 2);
 				if (water)
@@ -1220,14 +1318,62 @@ void terra_tris_mottle(const TerraTris *tt, const int8_t *mottle)
 					sand_span(&turf.light, tt->noise, tb, row, xa, xb, y, lv);
 				else if (shaded) turf_span(&turf, tt->noise, mottle, tb, row, xa, xb, y, vh, base, lv);
 				else flat_span(row, tb, xa, xb + 1, base, lv);
+			} else if (grey4) {
+				uint8_t tone = ink;
+				if (grey) {
+					int16_t distance = (vh >> 1) - y;
+					/* Keep the outside of the collar and the putting surface separately. */
+					if (cuts && y >= top && (base == PAL_GREEN || base == PAL_FRINGE)) {
+						int16_t *span = cuts + 4 * (y - top) + (base == PAL_GREEN ? 2 : 0);
+						if (xa < span[0]) span[0] = xa;
+						if (xb >= span[1]) span[1] = xb + 1;
+					}
+					if (vh > 240) distance >>= 1;
+					tone = (uint8_t)(grey + (distance >> (distance > 0 ? 2 : 3)));
+				}
+				grey4_span(row, bayer + ((y & 3) << 2), tone, xa, xb + 1);
 			} else {
-				int16_t level = (int16_t)((lv + 8) >> 4);
-				if (level > PAL_RAMP_N - 1) level = PAL_RAMP_N - 1;
-				terra_grey_span(row, tt->pat2, tt->grey, bayer, lg,
-				                (uint8_t)(base + level), xa, xb + 1, y);
+				terra_grey_span(row, tt->pat2, tt->grey, bayer, lg, ink, xa, xb + 1, y);
 			}
+next_row:
+			if (++y >= y1) break;
+			row += stride;
 		}
 	}
+}
+
+#ifndef __arm__
+/* Give the compiler a constant depth for the 2-bit and 4-bit loops. */
+static void SEC_CARD other_faces(const TerraTris *tt, const int8_t *mottle)
+{
+	draw_faces(tt, mottle, 0, 0, tt->lg, 0, 0);
+}
+
+static void SEC_BALL grey2_faces(const TerraTris *tt)
+{
+	draw_faces(tt, 0, 0, 0, 1, 1, 0);
+}
+
+static void SEC_BALL grey4_faces(const TerraTris *tt, int16_t *cuts, int16_t top)
+{
+	draw_faces(tt, 0, cuts, top, 2, 0, 1);
+}
+#endif
+
+void terra_tris_edges(const TerraTris *tt, const int8_t *mottle, int16_t *cuts, int16_t top)
+{
+#ifndef __arm__
+	if (tt->lg == 2) grey4_faces(tt, cuts, top);
+	else if (tt->lg == 1) grey2_faces(tt);
+	else other_faces(tt, mottle);
+#else
+	draw_faces(tt, mottle, cuts, top, tt->lg, tt->lg == 1, tt->lg == 2);
+#endif
+}
+
+void terra_tris_mottle(const TerraTris *tt, const int8_t *mottle)
+{
+	terra_tris_edges(tt, mottle, 0, 0);
 }
 
 void terra_tris(const TerraTris *tt)
@@ -1288,24 +1434,69 @@ static void SEC_DANA sky_grey_row(uint8_t *dest, const uint8_t *row, const uint8
                                   int16_t at, int16_t bw)
 {
 	uint16_t tone = grey4_tone(grey[sky]);
+	uint8_t even = grey4_pair(tone, tone, dith);
+	uint8_t odd = grey4_pair(tone, tone, dith + 2);
 	int16_t x;
+	const uint8_t *src, *end;
 
 	if (!row) {
-		uint8_t even = grey4_pair(tone, tone, dith);
-		uint8_t odd = grey4_pair(tone, tone, dith + 2);
 		for (x = 0; x < width; x += 4) {
 			*dest++ = even;
 			*dest++ = odd;
 		}
 		return;
 	}
+	src = row + at;
+	end = row + bw;
 	for (x = 0; x < width; x += 2) {
-		uint8_t a = row[at], b;
-		if (++at == bw) at = 0;
-		b = row[at];
-		if (++at == bw) at = 0;
+		uint8_t a = *src++, b;
+		if (src == end) src = row;
+		b = *src++;
+		if (src == end) src = row;
+		if (!(a | b)) {
+			*dest++ = (x & 2) ? odd : even;
+			continue;
+		}
 		*dest++ = grey4_pair(a ? grey4_tone(grey[a]) : tone,
 		                     b ? grey4_tone(grey[b]) : tone, dith + (x & 2));
+	}
+}
+
+static void SEC_BALL sky_packed_row(uint8_t *dest, const uint8_t *row, const uint8_t *pat,
+                                    uint8_t sky, int16_t width, int16_t at, int16_t bw)
+{
+	int16_t x;
+	const uint8_t *src, *end;
+
+	if (!row) {
+		for (x = 0; x < width; x += 4) *dest++ = sky;
+		return;
+	}
+	src = row + at;
+	end = row + bw;
+	for (x = 0; x < width; x += 4) {
+		uint8_t a, b, c, d;
+		if (end - src >= 4) {
+			a = *src++;
+			b = *src++;
+			c = *src++;
+			d = *src++;
+		} else {
+			/* A strip may wrap inside a byte or be narrower than four pixels. */
+			a = *src++;
+			if (src == end) src = row;
+			b = *src++;
+			if (src == end) src = row;
+			c = *src++;
+			if (src == end) src = row;
+			d = *src++;
+		}
+		if (src == end) src = row;
+		if (!(a | b | c | d)) *dest++ = sky;
+		else *dest++ = (uint8_t)(((a ? pat[(uint16_t)a << 2] : sky) & 0xc0) |
+		                         ((b ? pat[(uint16_t)b << 2] : sky) & 0x30) |
+		                         ((c ? pat[(uint16_t)c << 2] : sky) & 0x0c) |
+		                         ((d ? pat[(uint16_t)d << 2] : sky) & 0x03));
 	}
 }
 
@@ -1341,6 +1532,11 @@ void terra_sky(TerraSky *ts)
 			const uint8_t *pat = ts->pat2 + (y & 3);
 			uint8_t b = pat[(uint16_t)c << 2];
 			const int16_t *yb = ybuf;
+			if (!yb) {
+				sky_packed_row(p, row, pat, b, w, sx, bw);
+				COUNT(ts->px += w);
+				continue;
+			}
 			for (x = 0; x < w; x += 4, yb += 4, p++) {
 				if (!row && y < yb[0] && y < yb[1] && y < yb[2] && y < yb[3]) {
 					*p = b;
@@ -1391,7 +1587,7 @@ void terra_sky(TerraSky *ts)
 #ifdef __arm__
 __attribute__((always_inline))
 #endif
-static __inline__ uint8_t SEC_CORE map_pattern(const uint8_t *cells, const uint8_t *patterns, uint8_t column, uint8_t blank)
+static __inline__ uint8_t SEC_BALL map_pattern(const uint8_t *cells, const uint8_t *patterns, uint8_t column, uint8_t blank)
 {
 	uint8_t surface;
 
@@ -1401,7 +1597,7 @@ static __inline__ uint8_t SEC_CORE map_pattern(const uint8_t *cells, const uint8
 	return patterns[surface];
 }
 
-static void SEC_CORE map_grey_patterns(const TerraMap *t, uint8_t pr[4][16], uint8_t blank[4], uint8_t y)
+static void SEC_BALL map_grey_patterns(const TerraMap *t, uint8_t pr[4][16], uint8_t blank[4], uint8_t y)
 {
 	const uint8_t *phase = t->bayer + y * 4;
 	uint16_t dark = grey4_tone(t->grey[PAL_BLACK]);
@@ -1423,6 +1619,15 @@ void terra_map(const TerraMap *t)
 	int16_t x, y, w = t->w, top = t->top, mh = t->mh;
 	uint8_t lg = t->lg;
 	uint8_t grey[4][4][16], blank[4][4], phases = 0;
+	int16_t first = 0, end = w;
+
+	/* Fill whole repeats of the margin pattern on either side of the hole. */
+	if (lg == 2) {
+		while (first < w && xcell[first] == 0xFF) first++;
+		while (end > first && xcell[end - 1] == 0xFF) end--;
+		first &= ~3;
+		end = (end + 3) & ~3;
+	}
 
 	for (y = t->y0; y < t->y1; y++) {
 		uint8_t *p = t->bits + MULU16(y, rb);
@@ -1458,16 +1663,26 @@ void terra_map(const TerraMap *t)
 			uint8_t phase = y & 3;
 			const uint8_t *off = blank[phase];
 			uint8_t (*pr)[16] = grey[phase];
-			uint8_t mask = (uint8_t)(1 << phase);
+			uint8_t mask = (uint8_t)(1 << phase), a, b;
 			if (!(phases & mask)) {
 				map_grey_patterns(t, pr, blank[phase], phase);
 				phases |= mask;
 			}
-			for (x = 0; x < w; x += 2, p++) {
-				uint8_t phase0 = (uint8_t)(x & 2), phase1 = (uint8_t)(phase0 + 1);
-				uint8_t a = map_pattern(cells, pr[phase0], xcell[x], off[phase0]);
-				uint8_t b = map_pattern(cells, pr[phase1], xcell[x + 1], off[phase1]);
-				*p = (uint8_t)((a << 4) | b);
+			a = (uint8_t)((off[0] << 4) | off[1]);
+			b = (uint8_t)((off[2] << 4) | off[3]);
+			for (x = 0; x < first; x += 4) {
+				*p++ = a;
+				*p++ = b;
+			}
+			for (; x < end; x += 4) {
+				*p++ = (uint8_t)((map_pattern(cells, pr[0], xcell[x], off[0]) << 4) |
+				                 map_pattern(cells, pr[1], xcell[x + 1], off[1]));
+				*p++ = (uint8_t)((map_pattern(cells, pr[2], xcell[x + 2], off[2]) << 4) |
+				                 map_pattern(cells, pr[3], xcell[x + 3], off[3]));
+			}
+			for (; x < w; x += 4) {
+				*p++ = a;
+				*p++ = b;
 			}
 			continue;
 		}

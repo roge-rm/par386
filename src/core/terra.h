@@ -254,7 +254,7 @@ typedef struct TerraSky {
 	uint8_t *bits;              /* 0 */
 	const uint8_t *bk;          /* 4: the backdrop, PackBits rows */
 	uint8_t *row;               /* 8: room for a backdrop row */
-	const int16_t *ybuf;        /* 12: null for a full 4-bit sky */
+	const int16_t *ybuf;        /* 12: null for a full 2-bit or 4-bit sky */
 	const uint8_t *bayer;       /* 16 */
 	const uint8_t *pat2;        /* 20 */
 	const uint8_t *grey;        /* 24 */
@@ -458,6 +458,31 @@ void SEC_CARD terra_mesh_check(TerraMeshCheck *t);
 #define MESH_TILE_COORD 8191
 #define MESH_SAND_UNLIT 127
 
+#ifdef __m68k__
+/* Projected coordinates fit in ±8191 pixels. Split the 16.16
+ * numerator into two word divides when the edge needs a slope. */
+static __inline__ int32_t SEC_CARD tri_slope(int16_t dx, uint16_t dy)
+{
+	uint32_t whole = 0, fraction, result;
+	uint16_t magnitude;
+
+	if (!dx) return 0;
+	if (dy == 1) return (int32_t)dx * 65536L;
+	if (dy == 2) return (int32_t)dx * 32768L;
+	magnitude = (uint16_t)(dx < 0 ? -(int32_t)dx : dx);
+	fraction = (uint32_t)magnitude << 16;
+	if (magnitude >= dy) {
+		/* DIVU packs the remainder above the 16-bit quotient. */
+		whole = magnitude;
+		__asm__ ("divu.w %1,%0" : "+d" (whole) : "d" (dy) : "cc");
+		fraction = whole & 0xffff0000UL;
+	}
+	__asm__ ("divu.w %1,%0" : "+d" (fraction) : "d" (dy) : "cc");
+	result = ((uint32_t)(uint16_t)whole << 16) | (uint16_t)fraction;
+	return dx < 0 ? -(int32_t)result : (int32_t)result;
+}
+#endif
+
 enum { MESH_OUT_LEFT = 1, MESH_OUT_RIGHT = 2, MESH_OUT_TOP = 4,
        MESH_OUT_BOTTOM = 8, MESH_OUT_NEAR = 16 };
 
@@ -580,13 +605,14 @@ void SEC_UI terra_edges(const TerraEdges *t);
 
 void SEC_CORE terra_row(TerraRow *t);
 void SEC_CARD terra_tris(const TerraTris *t);
+void SEC_CARD terra_tris_edges(const TerraTris *t, const int8_t *mottle, int16_t *cuts, int16_t top);
 void SEC_CARD terra_tris_mottle(const TerraTris *t, const int8_t *mottle);
 void SEC_DANA terra_water_packed(uint8_t *row, const int8_t *noise, int16_t x, int16_t end, int16_t y);
 void SEC_CORE terra_grey_span(uint8_t *row, const uint8_t *pat2, const uint8_t *grey,
                               const uint8_t *bayer, uint8_t lg, uint8_t ink,
                               int16_t x, int16_t end, int16_t y);
 void SEC_CORE terra_sky(TerraSky *t);
-void SEC_CORE terra_map(const TerraMap *t);
+void SEC_BALL terra_map(const TerraMap *t);
 void SEC_CORE terra_curve_shade(const TerraCurveShade *t);
 
 /* a / b rounded toward zero, by shifts: the ARM has no divide and the blob

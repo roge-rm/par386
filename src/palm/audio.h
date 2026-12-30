@@ -5,7 +5,11 @@
 #ifndef AUDIO_H
 #define AUDIO_H
 
+#ifdef PAR_CE
+#include "platform.h"
+#else
 #include <PalmOS.h>
+#endif
 
 /* Sets up sound and returns the saved setting (SOUND_*). */
 UInt8 AudioOpen(void);

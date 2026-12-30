@@ -1,0 +1,10 @@
+name Coral Keys
+tee Medal
+tee Club
+tee Forward
+holes 18
+scenery 11
+wind 17
+green 10
+terrain-mesh all putting bunkers water
+terrain-mesh 1 putting bunkers

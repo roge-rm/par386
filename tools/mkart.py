@@ -308,6 +308,16 @@ def preview_grey(img, lab):
                 v = dither(0.7 + 0.15 * (L - 0.3) / 0.3, x, y)
             elif k == mp.FAIRWAY:
                 v = dither(0.9 + 0.06 * (L - 0.5) / 0.15, x, y)
+            elif k in (mp.CLEAR, mp.SAND, mp.GLINT):
+                v = WHITE
+            elif k == mp.RIDGE:
+                v = LIGHT if L > 0.52 else DARK if L > 0.29 else BLACK
+            elif k == mp.GREEN:
+                v = DARK if BAYER[y % 4][x % 4] < 3 else LIGHT
+            elif k == mp.STREAM:
+                v = BLACK if (x + y) % 4 == 0 else DARK
+            elif k == mp.SHADE:
+                v = BLACK
             else:
                 v = LIGHT if L > 0.7 else BLACK
             row.append(v)

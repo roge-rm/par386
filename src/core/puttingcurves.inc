@@ -13,6 +13,10 @@ typedef struct {
 	int16_t lo, hi;
 } CurveEdge;
 
+/* Light ranges from -20 to 20 and the grass adds -8 to 7. */
+#define CURVE_RANGE 28
+typedef struct { uint8_t left, right; } CurveInk;
+
 struct PuttingCurves {
 	const uint8_t *contour, *shape;
 	int16_t *green_rows;
@@ -20,8 +24,14 @@ struct PuttingCurves {
 	int16_t y, end, light_row, edge_row;
 	int16_t green_left, green_right, green_top, green_bottom;
 	uint16_t edges, next, active;
-	CurveEdge edge[CURVE_EDGES];
-	uint8_t order[CURVE_EDGES];
+	/* Once all polygons are filled, reuse their edge list for the four dither rows. */
+	union {
+		struct {
+			CurveEdge edge[CURVE_EDGES];
+			uint8_t order[CURVE_EDGES];
+		} poly;
+		CurveInk ink[4][256 + CURVE_RANGE * 2];
+	} fill;
 	int16_t crosses[CURVE_EDGES];
 	int8_t light[CURVE_LIGHT_ROWS * CURVE_LIGHT_STRIDE];
 	TerraCurveShade shade;
@@ -113,11 +123,11 @@ static void SEC_CARD curve_edge(PuttingCurves *w, const R *r, CurveScreenPoint a
 	e.hi = (int16_t)hi;
 	if (hi > w->end) w->end = (int16_t)hi;
 	at = w->edges++;
-	while (at && w->edge[at - 1].lo > lo) {
-		w->edge[at] = w->edge[at - 1];
+	while (at && w->fill.poly.edge[at - 1].lo > lo) {
+		w->fill.poly.edge[at] = w->fill.poly.edge[at - 1];
 		at--;
 	}
-	w->edge[at] = e;
+	w->fill.poly.edge[at] = e;
 }
 
 static void SEC_CARD curve_polygon(GJob *j, const uint8_t *p, uint16_t n, uint8_t shift)
@@ -148,17 +158,18 @@ static void SEC_CARD curve_polygon(GJob *j, const uint8_t *p, uint16_t n, uint8_
 		a = b;
 	}
 	if (started) curve_edge(w, &j->r, last, first);
-	w->y = w->edges ? w->edge[0].lo : 0;
+	w->y = w->edges ? w->fill.poly.edge[0].lo : 0;
 }
 
-/* A ray advances in quarter yards. Split the product into two word
- * multiplies and round toward zero as with signed division. */
+/* Most quarter-yard ray steps fit one word multiply. Work in magnitudes
+ * to round the signed result towards zero. */
 static __inline__ fixed SEC_CARD curve_ray_step(fixed delta, uint16_t at)
 {
-	uint32_t fraction = MULU16(delta, at);
-	fixed whole = MULS16(delta >> 16, at) * (FIX_ONE / 4);
+	uint32_t mag = delta < 0 ? 0UL - (uint32_t)delta : (uint32_t)delta;
+	fixed step = (fixed)(MULU16(mag, at) >> 2);
 
-	return whole + (fixed)(fraction >> 2) + (delta < 0 && (fraction & 3));
+	if (mag >= FIX_ONE) step += (fixed)MULU16(mag >> 16, at) * (FIX_ONE / 4);
+	return delta < 0 ? -step : step;
 }
 
 static void SEC_BALL curve_light_native(const RenderCam *c, const Hole *h, int8_t *out,
@@ -206,23 +217,33 @@ static void SEC_CARD curve_light_row(const GJob *j, int8_t *out, int16_t cols, i
 	for (; cols; cols--, out++, x += 1 << CURVE_LIGHT_SHIFT) {
 		fixed sx = (int32_t)(x - c->cx) * FIX_ONE / c->f;
 		fixed dx = forward_x + mulq(sx, c->rx), dy = forward_y + mulq(sx, c->ry);
-		fixed wx, wy, rise, level;
+		fixed wx = 0, wy = 0, rise, level = 0;
 		uint16_t lo = 4, hi = 360;
 		int16_t light;
 
 		/* Quarter-yard ray steps bracket the ground, out to 90 yards. */
 		while (hi - lo > 1) {
 			uint16_t mid = (uint16_t)((lo + hi) / 2);
-			wx = c->camx + curve_ray_step(dx, mid);
-			wy = c->camy + curve_ray_step(dy, mid);
-			if (z + curve_ray_step(dz, mid) > curve_ground_z(h, wx, wy)) lo = mid;
-			else hi = mid;
+			fixed px = c->camx + curve_ray_step(dx, mid);
+			fixed py = c->camy + curve_ray_step(dy, mid);
+			fixed ground = curve_ground_z(h, px, py);
+			if (z + curve_ray_step(dz, mid) > ground) lo = mid;
+			else {
+				hi = mid;
+				wx = px;
+				wy = py;
+				level = ground;
+			}
 		}
-		wx = c->camx + curve_ray_step(dx, hi);
-		wy = c->camy + curve_ray_step(dy, hi);
+		/* The far limit is the only endpoint the search never samples. */
+		if (hi == 360) {
+			wx = c->camx + curve_ray_step(dx, hi);
+			wy = c->camy + curve_ray_step(dy, hi);
+			level = curve_ground_z(h, wx, wy);
+		}
 		rise = (curve_ground_z(h, wx + 2 * FIX_ONE, wy) - curve_ground_z(h, wx - 2 * FIX_ONE, wy)) * 3 / 4;
 		rise += (curve_ground_z(h, wx, wy + 2 * FIX_ONE) - curve_ground_z(h, wx, wy - 2 * FIX_ONE)) / 2;
-		level = curve_ground_z(h, wx, wy) - c->zref;
+		level -= c->zref;
 		light = (int16_t)((level * 2 - rise * 12) >> FIX_SHIFT);
 		*out = (int8_t)(light < -20 ? -20 : light > 20 ? 20 : light);
 	}
@@ -252,6 +273,129 @@ static void SEC_CARD curve_flush(PuttingCurves *w)
 	if (terra_fn) terra_fn(TERRA_CURVE, &w->shade);
 	else terra_curve_shade(&w->shade);
 	w->shade.count = 0;
+}
+
+/* Store one surface per nibble. Only the last surface at a pixel needs shading. */
+static void SEC_BALL curve_material(uint8_t *row, int16_t x, int16_t end, uint8_t sf)
+{
+	uint8_t *p = row + (x >> 1), pair = (uint8_t)(sf * 17);
+	if (x & 1) {
+		*p = (uint8_t)((*p & 240) | sf);
+		p++;
+		x++;
+	}
+#ifdef __m68k__
+	if (end - x >= 8) {
+		uint32_t repeat = ((uint16_t)pair << 8) | pair;
+		repeat |= repeat << 16;
+		if ((uintptr_t)p & 1) {
+			*p++ = pair;
+			x += 2;
+		}
+		while (x + 8 <= end) {
+			*(uint32_t *)p = repeat;
+			p += 4;
+			x += 8;
+		}
+	}
+#endif
+	for (; x + 2 <= end; x += 2) *p++ = pair;
+	if (x < end) *p = (uint8_t)((*p & 15) | (sf << 4));
+}
+
+static void SEC_BALL curve_inks(PuttingCurves *w)
+{
+	int16_t i;
+	for (i = -CURVE_RANGE; i < 256 + CURVE_RANGE; i++) {
+		int16_t tone = 255 - i, y;
+		int16_t t = tone < 0 ? 0 : tone > 255 ? 239 : ((tone << 4) - tone) >> 4;
+		for (y = 0; y < 4; y++) {
+			const uint8_t *dith = bayer + y * 4;
+			CurveInk *ink = &w->fill.ink[y][i + CURVE_RANGE];
+			ink->left = (uint8_t)(((t + dith[0]) & 240) | ((t + dith[1]) >> 4));
+			ink->right = (uint8_t)(((t + dith[2]) & 240) | ((t + dith[3]) >> 4));
+		}
+	}
+}
+
+/* Interpolate light between the 16-pixel samples before reducing it to
+ * 16 greys. Four pixels share a tone and one row of the dither pattern. */
+static void SEC_BALL curve_four(GJob *j, uint8_t *row, int16_t x, int16_t end)
+{
+	PuttingCurves *w = j->curves;
+	uint8_t sf = w->material;
+	int16_t cell = x >> CURVE_LIGHT_SHIFT, yf = w->y & 15;
+	uint16_t band = w->y >> CURVE_LIGHT_SHIFT;
+	const int8_t *samples = w->light + MULU16(band, CURVE_LIGHT_STRIDE) + cell;
+	const int8_t *near = w->shade.noise + ((band & 15) << 4);
+	const int8_t *far = w->shade.noise + (((band + 1) & 15) << 4);
+	int16_t mid = pal_grey[PAL_TERRAIN + sf * PAL_RAMP_N +
+	                       (sf == SURF_GREEN ? 6 : sf == SURF_FRINGE ? 3 : 4)];
+	const CurveInk *inks = w->fill.ink[w->y & 3] + CURVE_RANGE + mid;
+	int grass = sf < SURF_GREEN || sf == SURF_TEE;
+	int16_t shift = sf == SURF_GREEN ? 8 : 7;
+	int16_t a = curve_light_y(samples, yf);
+
+	if (grass) a += curve_grass_y(near, far, cell & 15, yf);
+	while (x < end) {
+		int16_t b = curve_light_y(++samples, yf), stop = (x | 15) + 1;
+		if (grass) b += curve_grass_y(near, far, ++cell & 15, yf);
+		if (stop > end) stop = end;
+		if (!(x & 15) && stop == x + 16) {
+			uint8_t *dst = row + (x >> 1);
+			int16_t step = b - a, light = a * 8 + step, k;
+			/* Sample at pixels 2, 6, 10 and 14. Keep eighths until the shift. */
+			step *= 2;
+			for (k = 0; k < 4; k++, light += step) {
+				const CurveInk *ink = inks + (light >> shift);
+				*dst++ = ink->left;
+				*dst++ = ink->right;
+			}
+			x = stop;
+		} else while (x < stop) {
+			int16_t light = a * 8 + MULS16(b - a, (x & 12) / 2 + 1);
+			const CurveInk *ink = inks + (light >> shift);
+			if (!(x & 3) && x + 4 <= stop) {
+				row[x >> 1] = ink->left;
+				row[(x >> 1) + 1] = ink->right;
+				x += 4;
+			} else {
+				uint8_t v = x & 2 ? ink->right : ink->left;
+				setpx(&j->r, x, w->y, (uint8_t)(x & 1 ? v & 15 : v >> 4), 0);
+				x++;
+			}
+		}
+		a = b;
+	}
+}
+
+/* Read each run before replacing it with greys. A cut through a byte
+ * leaves the next surface in the low nibble. */
+static void SEC_BALL curve_shade_row(GJob *j)
+{
+	PuttingCurves *w = j->curves;
+	uint8_t *row = j->r.bits + MULU16(w->y, j->r.rb);
+	int16_t x = 0, end = j->r.w;
+	while (x < end) {
+		int16_t start = x;
+		uint8_t sf = row[x >> 1], pair;
+		if (x & 1) {
+			sf &= 15;
+			x++;
+		} else sf >>= 4;
+		pair = (uint8_t)(sf * 17);
+#ifdef __m68k__
+		if (x + 8 <= end && !((uintptr_t)(row + (x >> 1)) & 1)) {
+			uint32_t repeat = ((uint16_t)pair << 8) | pair;
+			repeat |= repeat << 16;
+			while (x + 8 <= end && *(uint32_t *)(row + (x >> 1)) == repeat) x += 8;
+		}
+#endif
+		while (x < end && row[x >> 1] == pair) x += 2;
+		if (x < end && row[x >> 1] >> 4 == sf) x++;
+		w->material = sf;
+		curve_four(j, row, start, x);
+	}
 }
 
 static void SEC_BALL curve_grey_span(GJob *j, uint8_t *row, int16_t x, int16_t end)
@@ -314,7 +458,8 @@ static void SEC_BALL curve_span(GJob *j, int16_t x, int16_t end)
 		return;
 	}
 	if (r->lg != 1) {
-		curve_grey_span(j, row, x, end);
+		if (r->lg == 2) curve_material(row, x, end, sf);
+		else curve_grey_span(j, row, x, end);
 		return;
 	}
 	if (sf == SURF_WATER) {
@@ -414,15 +559,15 @@ static void SEC_CARD curve_fill_row(GJob *j)
 {
 	PuttingCurves *w = j->curves;
 	uint16_t i, kept = 0, count = 0;
-	while (w->next < w->edges && w->edge[w->next].lo == w->y)
-		w->order[w->active++] = (uint8_t)w->next++;
+	while (w->next < w->edges && w->fill.poly.edge[w->next].lo == w->y)
+		w->fill.poly.order[w->active++] = (uint8_t)w->next++;
 	for (i = 0; i < w->active; i++) {
-		uint8_t at = w->order[i];
-		CurveEdge *e = &w->edge[at];
+		uint8_t at = w->fill.poly.order[i];
+		CurveEdge *e = &w->fill.poly.edge[at];
 		int32_t x;
 		uint16_t n;
 		if (w->y >= e->hi) continue;
-		w->order[kept++] = at;
+		w->fill.poly.order[kept++] = at;
 		x = (e->x + 127) >> 8;
 		e->x += e->step;
 		if (x < 0) x = 0;
@@ -444,7 +589,43 @@ static void SEC_CARD curve_fill_row(GJob *j)
 	}
 }
 
-static void SEC_CARD curve_green_bounds(PuttingCurves *w, const R *r)
+/* Blend each side of the cut by a quarter. Between adjacent rows only
+ * the intervals covered by one green run and not the other need work. */
+static void SEC_BALL curve_mix(const R *r, int16_t x, int16_t y, int16_t u, int16_t v)
+{
+	uint8_t *p = r->bits + MULU16(y, r->rb) + (x >> 1);
+	uint8_t *q = r->bits + MULU16(v, r->rb) + (u >> 1);
+	int16_t a = x & 1 ? *p & 15 : *p >> 4;
+	int16_t b = u & 1 ? *q & 15 : *q >> 4;
+	int16_t delta = (int16_t)((b - a + 2 - (b < a)) >> 2);
+	if (!delta) return;
+	/* The mixed values stay between a and b, so neither nibble carries. */
+	*p += x & 1 ? delta : delta * 16;
+	*q -= u & 1 ? delta : delta * 16;
+}
+
+static void SEC_BALL curve_smooth(const R *r, const int16_t *row, int16_t y, const int16_t *above)
+{
+	int16_t i, k, x = 0;
+	if (row[0] > 2 * CURVE_GREEN_RUNS) return;
+	for (i = 1; i <= row[0]; i++) {
+		int16_t cut = row[i];
+		if (cut > 0 && cut < r->w) curve_mix(r, cut - 1, y, cut, y);
+	}
+	if (!y || above[0] > 2 * CURVE_GREEN_RUNS) return;
+	i = k = 1;
+	while (i <= row[0] || k <= above[0]) {
+		int16_t cut;
+		int crossing = (i ^ k) & 1;
+		if (k > above[0] || (i <= row[0] && row[i] < above[k])) cut = row[i++];
+		else cut = above[k++];
+		if (crossing)
+			for (; x < cut; x++) curve_mix(r, x, y - 1, x, y);
+		x = cut;
+	}
+}
+
+static void SEC_BALL curve_green_bounds(PuttingCurves *w, const R *r)
 {
 	const int16_t *row = w->green_rows;
 	int16_t y;
@@ -454,6 +635,7 @@ static void SEC_CARD curve_green_bounds(PuttingCurves *w, const R *r)
 	w->green_right = w->green_bottom = 0;
 	for (y = 0; y < r->vh; y++, row += CURVE_GREEN_STRIDE) {
 		uint8_t n = row[0];
+		if (r->lg == 2) curve_smooth(r, row, y, y ? row - CURVE_GREEN_STRIDE : row);
 		if (!n || n > 2 * CURVE_GREEN_RUNS) continue;
 		if (w->green_left > row[1]) w->green_left = row[1];
 		if (w->green_right < row[n]) w->green_right = row[n];
@@ -513,7 +695,8 @@ static int SEC_CARD curve_surfaces(GJob *j, RenderClock clk, uint32_t until)
 		}
 		if (w->shape_index == h->shape_count) {
 			curve_flush(w);
-			if (w->green_rows) curve_green_bounds(w, &j->r);
+			if (j->r.lg == 2) curve_inks(w);
+			w->y = 0;
 			w->phase = 3;
 			break;
 		}
@@ -531,6 +714,17 @@ static int SEC_CARD curve_surfaces(GJob *j, RenderClock clk, uint32_t until)
 		w->shape += 2 + w->shape[1] * 4;
 		w->shape_index++;
 		if (late(clk, until)) return 0;
+	}
+	if (w->phase == 3) {
+		if (j->r.lg == 2) {
+			while (w->y < j->r.vh) {
+				curve_shade_row(j);
+				w->y++;
+				if (late(clk, until)) return 0;
+			}
+		}
+		if (w->green_rows) curve_green_bounds(w, &j->r);
+		w->phase = 4;
 	}
 	if (edge_blend_enabled(j->r.lg == 3) &&
 	    !blend_edges(&j->r, (uint8_t *)(w + 1), -1, &w->edge_row, clk, until))

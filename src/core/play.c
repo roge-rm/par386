@@ -11,6 +11,15 @@
 
 enum { HEARD_LAND = 1, HEARD_LIP = 2 };
 
+/* The 820's centre is nearly square at double scale. */
+#ifdef PAR_CE
+#define WIDE_VIEW(s) ((s)->fullview && (s)->scale == 1)
+#define JORNADA(s) ((s)->fullview && (s)->h >= 180)
+#define PANEL_MAP(s,p) (JORNADA(s) && (p)->view == PLAY_MAP && (p)->state == PS_AIM && !(p)->cpu)
+#else
+#define WIDE_VIEW(s) ((s)->fullview)
+#endif
+
 #define STRIP_Y   (s->lh - RENDER_STATUS)   /* the strip's top in logical units */
 #define FLY_MS    42    /* a path point in the air: 1.5 times real time */
 #define ROLL_MS   62    /* a point on the ground: twice real time */
@@ -157,8 +166,8 @@ static int SEC_MENU club_key(Play *p, uint8_t key)
 	case KEY_SELECT: return dismiss_clubs(p, sel);
 	case KEY_LEFT: sel--; break;
 	case KEY_RIGHT: sel++; break;
-	case KEY_UP: sel -= p->geo.fullview ? WIDE_CLUB_COLS : CLUB_PICK_COLS; break;
-	case KEY_DOWN: sel += p->geo.fullview ? WIDE_CLUB_COLS : CLUB_PICK_COLS; break;
+	case KEY_UP: sel -= WIDE_VIEW(&p->geo) ? WIDE_CLUB_COLS : CLUB_PICK_COLS; break;
+	case KEY_DOWN: sel += WIDE_VIEW(&p->geo) ? WIDE_CLUB_COLS : CLUB_PICK_COLS; break;
 	default: return 0;
 	}
 	if (sel < 0) sel = 0;
@@ -169,7 +178,7 @@ static int SEC_MENU club_key(Play *p, uint8_t key)
 
 static int SEC_MENU club_tap(Play *p, int16_t x, int16_t y)
 {
-	if (p->geo.fullview) {
+	if (WIDE_VIEW(&p->geo)) {
 		int16_t w = (p->geo.lw - 16) / WIDE_CLUB_COLS, choice;
 		x -= 8;
 		y -= WIDE_CLUB_Y;
@@ -556,7 +565,7 @@ static int SEC_UI card_button(Play *p, uint8_t i)
 static int SEC_UI card_key(Play *p, uint8_t key)
 {
 	uint8_t pages = card_pages(p->round), n = p->board ? board_buttons(p->round, p->card) : card_buttons(p->round, p->card);
-	uint8_t both = p->geo.fullview && !p->board && card_wide_both(p->round, p->card);
+	uint8_t both = WIDE_VIEW(&p->geo) && !p->board && card_wide_both(p->round, p->card);
 	if (p->card == CARD_STATS && (key == KEY_BACK || key == KEY_MAP || key == KEY_CARD || key == KEY_OTHER))
 		return card_button(p, 0);
 	if (p->card == CARD_FINAL && key == KEY_CARD)
@@ -874,14 +883,21 @@ static int SEC_BALL map_tap(Play *p, int16_t x, int16_t y, uint32_t now)
 	vec2 point, delta;
 	fixed range;
 
-	if (p->state == PS_AIM && on_box(x, y, ZOOM_X, ZOOM_Y, ZOOM_W)) return map_zoom(p);
-	if (y >= ROW_B && y < ROW_B + ROW_H) {
-		if (x >= BOOK_X && x < BOOK_X + BOOK_W && p->state == PS_AIM) return open_book(p);
-		if (p->round && !practice(p) && x >= MAP_CARD_X && x < MAP_CARD_X + CARD_W) return open_card(p, CARD_VIEW);
-		if (x >= MAP_BACK_X && x < MAP_BACK_X + CARD_W) return play_key(p, KEY_SELECT, now);
+#ifdef PAR_CE
+	if (PANEL_MAP(s, p)) {
+		if (p->mg.ypp <= 0 || x < 0 || x >= s->lw || y < 0 || y >= s->lh) return 0;
+	} else
+#endif
+	{
+		if (p->state == PS_AIM && on_box(x, y, ZOOM_X, ZOOM_Y, ZOOM_W)) return map_zoom(p);
+		if (y >= ROW_B && y < ROW_B + ROW_H) {
+			if (x >= BOOK_X && x < BOOK_X + BOOK_W && p->state == PS_AIM) return open_book(p);
+			if (p->round && !practice(p) && x >= MAP_CARD_X && x < MAP_CARD_X + CARD_W) return open_card(p, CARD_VIEW);
+			if (x >= MAP_BACK_X && x < MAP_BACK_X + CARD_W) return play_key(p, KEY_SELECT, now);
+		}
+		if (p->mg.ypp <= 0 || x < 0 || x >= s->lw || y < 0 || y >= STRIP_Y) return 0;
 	}
-	if (p->mg.ypp <= 0 || x < 0 || x >= s->lw || y < 0 || y >= STRIP_Y) return 0;
-	if (s->fullview) {
+	if (WIDE_VIEW(s)) {
 		int16_t across = y;
 		y = s->lw - 1 - x;
 		x = across;
@@ -919,7 +935,10 @@ int play_tap(Play *p, int16_t x, int16_t y, uint32_t now)
 	if (p->view == PLAY_CARD) {
 		int16_t cx = x - (s->lw - 160) / 2, cy = y - (s->lh - 160) / 2;
 		int i;
-		if (s->fullview) {
+		if (WIDE_VIEW(s)) {
+#ifdef PAR_CE
+			y = cy;
+#endif
 			if (p->card == CARD_BOOK) return wide_book_hit(s, x, y) == 0 ? close_book(p) : 0;
 			if (p->card == CARD_CLUB) return club_tap(p, x, y);
 			i = card_wide_hit(p->round, p->card, p->page, p->board, s->lw, x, y);
@@ -1236,6 +1255,15 @@ static void SEC_UI add(char *t, int16_t *n, const char *s)
 	t[*n] = 0;
 }
 
+static int16_t SEC_UI putt_feet(char *t, uint32_t feet)
+{
+	if (feet) return play_num(t, feet);
+	t[0] = '<';
+	t[1] = '1';
+	t[2] = 0;
+	return 2;
+}
+
 /* The panel: a raised face with two rows of boxes, ROW_H units each.
  * Readouts are sunken wells with light text, buttons raised brass, as in
  * the dialogs. On greys the readouts are black on white. */
@@ -1273,9 +1301,9 @@ static void SEC_UI readout(Surface *s, int16_t x, int16_t y, int16_t w, const ch
 
 static void SEC_UI button(Surface *s, int16_t x, int16_t y, int16_t w, const char *t)
 {
-	ui_fill(s, x, y, w, ROW_H, UIC_BRASS);
+	ui_fill(s, x, y, w, ROW_H, s->depth == 1 ? UIC_BLACK : UIC_BRASS);
 	ui_bevel(s, x, y, w, ROW_H, s->depth < 8 ? UIC_INK : UIC_BRASS_LT, UIC_BRASS_DK);
-	box_text(s, x, y, w, t, -1, 0, UIC_INK);
+	box_text(s, x, y, w, t, -1, 0, s->depth == 1 ? UIC_WHITE : UIC_INK);
 }
 
 /* Wind arrows, 9 x 9, bit 8 the left column: up (with the shot) and
@@ -1616,7 +1644,7 @@ static void SEC_MENU address_controls(Surface *s, const Play *p)
 		x = p->club == CLUB_PT ? PUTT_REPEAT_X : info;
 		w = p->club == CLUB_PT ? REPEAT_W : status;
 		button(s, x, y, w, "");
-		box_text(s, x, y, BOX_W(6), "Repeat", 6, -1, UIC_INK);
+		box_text(s, x, y, BOX_W(6), "Repeat", 6, -1, s->depth == 1 ? UIC_WHITE : UIC_INK);
 		x += BOX_W(6) - 1;
 		ui_fill(s, x, y + 3, 5, 5, UIC_INK);
 		ui_fill(s, x + 1, y + 4, 3, 3, UIC_WHITE);
@@ -1675,7 +1703,7 @@ static void SEC_UI draw_strip(Play *p, Surface *s)
 			uint8_t repeat = address && practice_green(p);
 			int16_t end = repeat ? PUTT_REPEAT_X - 1 : landscape(s) ? PIN_X + PIN_W : s->lw - 2;
 			if (!repeat) add(t, &n, "Cup ");
-			n += play_num(t + n, pin_feet(p));
+			n += putt_feet(t + n, pin_feet(p));
 			if (end - SHAPE_X >= BOX_W(n + 3)) add(t, &n, " ");
 			if (end - SHAPE_X >= BOX_W(n + 2)) add(t, &n, "ft");
 			readout(s, SHAPE_X, ROW_A, end - SHAPE_X, t, 1, UIC_TEXT_HI);
@@ -1843,7 +1871,7 @@ static void SEC_MENU result(Play *p)
 		/* a putt: how far it's left in feet */
 		vec2 d = vec2_sub(pin(p), sh->stop);
 		add(a, &n, sh->lip ? "Lip out" : ball_lie_name(sh->lie));
-		n = play_num(b, (uint32_t)((vec2_len(d) * 3 + FIX_HALF) >> 16));
+		n = putt_feet(b, (uint32_t)((vec2_len(d) * 3 + FIX_HALF) >> 16));
 		add(b, &n, " ft to the cup");
 	} else if (sh->result == SHOT_WATER) {
 		add(a, &n, "In the water");
@@ -2163,8 +2191,8 @@ static void SEC_UI box_pad(MapBox *b)
 static fixed SEC_UI box_ypp(const MapBox *b, const Surface *s)
 {
 	int16_t vh = (int16_t)((s->lh - RENDER_STATUS) * s->scale);
-	fixed a = (b->x1 - b->x0) / (s->fullview ? vh : s->w);
-	fixed c = (b->y1 - b->y0) / (s->fullview ? s->w : vh);
+	fixed a = (b->x1 - b->x0) / (WIDE_VIEW(s) ? vh : s->w);
+	fixed c = (b->y1 - b->y0) / (WIDE_VIEW(s) ? s->w : vh);
 	return a > c ? a : c;
 }
 
@@ -2777,6 +2805,9 @@ void play_status(Surface *s, const Play *p, const char *info)
 		shot_result(s, p);
 		return;
 	}
+#ifdef PAR_CE
+	if (PANEL_MAP(s, p)) return;
+#endif
 	if (!p->cpu && p->view == PLAY_MAP && p->state == PS_AIM) {
 		char t[14];
 		int16_t n = 0;
@@ -2785,7 +2816,7 @@ void play_status(Surface *s, const Play *p, const char *info)
 		add(t, &n, "Aim ");
 		n += play_num(t + n, (uint32_t)((vec2_len(vec2_sub(p->target, p->rv.ball)) + FIX_HALF) >> 16));
 		add(t, &n, "y");
-		if (s->fullview) {
+		if (WIDE_VIEW(s)) {
 			readout(s, SHAPE_X, ROW_A, BOX_W(9), t, -1, UIC_TEXT_HI);
 			landscape_hole(s, p, ROSE_X - 1);
 			readout(s, ZOOM_X + ZOOM_W + 1, ROW_B, MAP_BACK_X - ZOOM_X - ZOOM_W - 2,
@@ -2868,6 +2899,9 @@ static void SEC_MENU book_layout(const Play *p, UiDialog *d, char *t)
 	if (!count) add(t, &n, "No hazards ahead");
 	t[n] = 0;
 	ui_dialog_init(d, "Yards from ball", t, "Map");
+#ifdef PAR_CE
+	if (JORNADA(&p->geo)) d->count = 0;
+#endif
 }
 
 static int SEC_MENU book_tap(Play *p, int16_t x, int16_t y)
@@ -2906,7 +2940,7 @@ static void SEC_DANA wide_clubs(Surface *s, const Play *p)
 			              ball_shape_ok(i, p->shape) ? p->shape : SHAPE_NORMAL));
 			add(t, &n, "y");
 		}
-		ui_fill(s, x, y, w - 4, WIDE_CLUB_H, sel ? UIC_TITLE : UIC_BRASS);
+		ui_fill(s, x, y, w - 4, WIDE_CLUB_H, sel ? UIC_TITLE : s->depth == 1 ? UIC_WHITE : UIC_BRASS);
 		ui_bevel(s, x, y, w - 4, WIDE_CLUB_H, sel ? UIC_INK : UIC_BRASS_LT, sel ? UIC_WHITE : UIC_BRASS_DK);
 		ui_ctext(s, x + (w - 4) / 2, y + (WIDE_CLUB_H - UI_CHAR) / 2, t, n,
 		         sel ? UIC_TEXT_HI : UIC_INK, -1);
@@ -2922,6 +2956,9 @@ static void SEC_DANA wide_book_layout(const Surface *s, UiDialog *d)
 	d->box.h = 119;
 	d->btn[0].x = (s->lw - d->btn[0].w) / 2;
 	d->btn[0].y = 118;
+#ifdef PAR_CE
+	if (JORNADA(s)) d->count = 0;
+#endif
 }
 
 static int wide_book_hit(const Surface *s, int16_t x, int16_t y)
@@ -2969,7 +3006,14 @@ void play_card(Surface *s, Play *p)
 	Surface c = *s;
 	p->geo = *s;
 	if (s->fullview) {
+		s->smooth_y1 = 0;
 		ui_fill(s, 0, 0, s->lw, s->lh, UIC_BLACK);
+	}
+	if (WIDE_VIEW(s)) {
+#ifdef PAR_CE
+		c.oy = (s->lh - 160) / 2;
+		s = &c;
+#endif
 		if (p->card == CARD_BOOK) wide_book(s, p);
 		else if (p->card == CARD_CLUB) wide_clubs(s, p);
 		else if (p->round) {
@@ -2987,12 +3031,15 @@ void play_card(Surface *s, Play *p)
 		return;
 	}
 	if (p->card == CARD_CLUB) {
-		draw_strip(p, s);
+		if (!s->fullview) draw_strip(p, s);
 		gfx_centre(&c, 1);
 		draw_clubs(&c, p);
 		return;
 	}
 	/* the panel with the hole under it, and the card in a 160 unit square in the middle */
+#ifdef PAR_CE
+	if (!JORNADA(s))
+#endif
 	if (p->rv.hole) {
 		hole_row(s, p->rv.hole);
 		readout(s, 2, ROW_B, s->lw - 4, p->rv.hole->name, -1, UIC_PAPER);
@@ -3005,7 +3052,7 @@ void play_card(Surface *s, Play *p)
 
 static inline void SEC_MENU map_screen_xy(const Surface *s, int16_t *x, int16_t *y)
 {
-	if (s->fullview) {
+	if (WIDE_VIEW(s)) {
 		int16_t across = *x;
 		*x = s->w - 1 - *y;
 		*y = across;
@@ -3032,12 +3079,24 @@ void play_map(Surface *s, Play *p)
 		aim_box(p, s, &local);
 		box = &local;
 	}
-	if (s->fullview) {
+#ifdef PAR_CE
+	if (s->fullview) s->smooth_y1 = 0;
+	if (s->fullview && !WIDE_VIEW(s) && !aiming) {
+		/* Reserve the map's button strip while keeping the rails. */
 		map = *s;
-		map.h = map.lh = STRIP_Y;
+		map.fullview = 0;
+		view = &map;
+	}
+#endif
+	if (WIDE_VIEW(s)) {
+		map = *s;
+#ifdef PAR_CE
+		if (!PANEL_MAP(s, p))
+#endif
+			map.h = map.lh = STRIP_Y;
 		view = &map;
 		if (render_dana_map(view, &p->rv, &m, aiming ? &p->target : 0, box) != 0) return;
-	} else if (render_target_map(s, &p->rv, &m, aiming ? &p->target : 0, box) != 0) return;
+	} else if (render_target_map(view, &p->rv, &m, aiming ? &p->target : 0, box) != 0) return;
 	/* the last shot's path, dotted */
 	if (p->have_shot) {
 		int16_t last_x = -3000, last_y = -3000;

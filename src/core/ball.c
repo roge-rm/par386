@@ -302,7 +302,10 @@ static vec2 SEC_BALL unit(vec2 a, vec2 b, fixed *l)
 
 static int SEC_BALL dry_ground(const Hole *h, const SurfaceGrid *g, fixed x, fixed y)
 {
-	uint8_t surface = hole_surface(h, g, x, y);
+	/* Keep drops clear of the bank on the grid as well as the contour. */
+	uint8_t surface = surface_at(g, x, y);
+	if (h->putting_curves && surface != SURF_WATER && surface != SURF_OOB)
+		surface = hole_surface(h, g, x, y);
 	return surface < SURF_COUNT && surface != SURF_WATER && surface != SURF_OOB;
 }
 

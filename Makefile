@@ -213,6 +213,9 @@ build/courses/Par386-Cascadesprings.pdb: $(wildcard courses/cascadesprings/*)
 build/courses/Par386-Brackenmere.pdb: $(wildcard courses/brackenmere/*)
 build/courses/Par386-Saffrondunes.pdb: $(wildcard courses/saffrondunes/*)
 build/courses/Par386-Falesiagrove.pdb: $(wildcard courses/falesiagrove/*)
+build/courses/Par386-Fernhollow.pdb: $(wildcard courses/fernhollow/*)
+build/courses/Par386-Coralkeys.pdb: $(wildcard courses/coralkeys/*)
+build/courses/Par386-Graniteridge.pdb: $(wildcard courses/graniteridge/*)
 
 # The Auld Kirk sources are made by a script; run it after editing it.
 auldkirk:
@@ -294,6 +297,12 @@ render-ref: build/rendertest build/courses/Par386-Test.pdb $(ART)/obj.rcp
 build/courserender: host/courserender.c $(HOSTSRC) src/core/*.h $(RENDER_INC) | $(BUILD)
 	$(HOSTCC) host/courserender.c $(HOSTSRC) -lm -o $@
 
+.PHONY: grey-mesh-test
+grey-mesh-test: build/courserender build/courses/Par386-Banksiaheath.pdb $(ART)/obj.rcp
+	mkdir -p build/grey-mesh/raw
+	$< build/courses/Par386-Banksiaheath.pdb $(ART) build/grey-mesh/raw 13 --grey
+	python3 tools/refcmp.py build/grey-mesh/raw build/grey-mesh -
+
 # Every hole of a course (CR, Auld Kirk unless set) from the tee, the landing
 # area and near the green, and its map, at 160 2-bit and 320 8-bit, to
 # $(DEBUGDIR)/m8/ (Carrig Head to m13-carrig/, Sakura Bay to m13-sakura/,
@@ -360,3 +369,20 @@ clean:
 sounds: $(SND)/snd.rcp
 
 .PHONY: sounds all release clean host-test course-test course-render cpu-round auldkirk carrighead sakurabay banksiaheath crocodilebend cascadesprings ui-test ui-ref arm-test render-test render-ref physics-test rules-test courses tables art
+
+.PHONY: hpc-sh3 hpc-arm winmobile-arm
+hpc-sh3 hpc-arm winmobile-arm: build/ce/Par386.dat
+	$(MAKE) -f tools/ce.mk TARGET=$@
+	cp $< build/ce/$@/
+
+build/ce/Par386.dat: tools/ce_data.py $(ART)/art.ro $(ART)/obj.ro $(SND)/snd.ro build/arm/mottle.bin
+	mkdir -p $(@D)
+	python3 $^ $@
+
+.PHONY: ce-arith-test
+ce-arith-test: build/ce/arith-test
+	$<
+
+build/ce/arith-test: tools/ce_arith_test.c src/ce/compat/arith.c
+	mkdir -p $(@D)
+	$(HOSTCC) -o $@ $<

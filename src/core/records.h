@@ -41,6 +41,9 @@ const CourseRecord *SEC_CORE rec_find(const Records *rs, const char *course, uin
  * Returns how many records were set. Records are kept oldest first; with
  * every slot taken a new course replaces the oldest. */
 uint8_t SEC_CORE rec_round(Records *rs, const Round *r, uint8_t tee);
+/* Put the short course first and the championship course last. Compare
+ * database names in the platform's alphabetical order in between. */
+int SEC_CORE rec_course_order(const char *a, const char *b, int alphabetical);
 /* The event name for a course, with or without the database prefix. */
 const char *SEC_MENU rec_event_name(const char *course);
 /* The best finish (place and tie flag), or 0 if no event has been played. */

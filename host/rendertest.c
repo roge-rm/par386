@@ -1000,8 +1000,29 @@ int main(int argc, char **argv)
 				CHECK(dana_draw(&panels, &left, &right, &p) & DANA_LEFT);
 				p.mpos += 16;
 				CHECK(dana_draw(&panels, &left, &right, &p) == DANA_METER);
+				/* A frame can cover several points, including a turn in the trail. */
+				p.state = PS_FLY;
+				p.have_shot = 1;
+				p.shot.n = 3;
+				for (x = 0; x < 3; x++) {
+					int row = x == 1 ? 26 : x == 0 ? 42 : 46;
+					p.shot.path[x].x = (48 - panels.map.left) * panels.map.ypp / 4096;
+					p.shot.path[x].y = (panels.map.length - (row - panels.map.top) * panels.map.ypp) / 4096;
+				}
+				p.shown = 0;
+				CHECK(dana_draw(&panels, &left, &right, &p) & DANA_RIGHT);
+				CHECK(panels.map_y == 30 + panels.marker_y && panels.map_h == 3);
+				for (y = 0; y < s.h; y++)
+					memcpy(map_pixels[y], right.bits + y * s.rowBytes, sizeof map_pixels[0]);
+				p.shown = 2;
+				CHECK(dana_draw(&panels, &left, &right, &p) == DANA_RIGHT);
+				CHECK(panels.map_h >= 20 && panels.map_h < 25);
+				for (y = 0; y < s.h; y++)
+					if (y < panels.map_y || y >= panels.map_y + panels.map_h)
+						CHECK(!memcmp(map_pixels[y], right.bits + y * s.rowBytes, sizeof map_pixels[0]));
 				play_init(&p, v.hole, v.grid, 3);
 				CHECK(dana_draw(&panels, &left, &right, &p) == (DANA_LEFT | DANA_RIGHT));
+				CHECK(panels.map_y == 0 && panels.map_h == s.h);
 			}
 			play_frame(&p, &centre, NULL, 0);
 			save(&s, "dana-tee");

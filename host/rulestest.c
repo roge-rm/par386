@@ -16,6 +16,9 @@
 #include "records.h"
 #include "card.h"
 #include "cpu.h"
+#ifdef PAR_CE
+#include "dana.h"
+#endif
 
 static int fails, checks;
 
@@ -1355,6 +1358,71 @@ static void card_tests(void)
 	free(s2.bits);
 }
 
+#ifdef PAR_CE
+static void jornada_map(const Course *c, int h, int left)
+{
+	static Play p;
+	DanaPanels d = {0};
+	Surface s = {0}, a, b;
+	Round r;
+	int nav = h - 2 * ((h - 2) / 9) + 4;
+	int shot = left ? DANA_LEFT : DANA_RIGHT, hole = left ? DANA_RIGHT : DANA_LEFT;
+	int i, y;
+	uint8_t *copy = malloc(448 * h);
+	s.w = s.rowBytes = 448;
+	s.h = h;
+	s.depth = 8;
+	s.scale = h > 240 ? 2 : 1;
+	s.bits = calloc(s.rowBytes, h);
+	gfx_init(&s);
+	s.fullview = 1;
+	a = s;
+	a.scale = 1;
+	a.w = a.rowBytes = 96;
+	a.bits = calloc(96, h);
+	gfx_init(&a);
+	b = a;
+	b.bits = calloc(96, h);
+	rules_init(&r, "Par386 Test", 1, c->hole_count, c->par, 3);
+	play_start(&p, &holes[0].h, &holes[0].g, &r);
+	p.left_layout = left;
+	dana_draw(&d, &a, &b, &p);
+	CHECK(dana_tap(&d, &p, shot, 20, nav, 0) == PL_MAP);
+	play_map(&s, &p);
+	CHECK(p.mg.ypp > 0);
+	memcpy(copy, s.bits, 448 * h);
+	play_status(&s, &p, NULL);
+	CHECK(!memcmp(copy, s.bits, 448 * h));
+	dana_draw(&d, &a, &b, &p);
+	CHECK(d.target_yards > 0);
+	y = s.lh - 8;
+	for (i = 0; i < s.lw; i++) {
+		int f = play_tap(&p, i, y, 0);
+		CHECK((!f || f == PL_MAP) && p.view == PLAY_MAP && !p.map_near);
+	}
+	CHECK(p.target_set);
+	CHECK(dana_tap(&d, &p, shot, 48, nav, 0) == 0);
+	CHECK(dana_tap(&d, &p, shot, 20, nav, 0) == PL_MAP && p.map_near);
+	play_map(&s, &p);
+	CHECK(dana_draw(&d, &a, &b, &p) & shot);
+	CHECK(dana_tap(&d, &p, shot, 20, nav, 0) == PL_MAP && !p.map_near);
+	CHECK(dana_draw(&d, &a, &b, &p) & shot);
+	CHECK(dana_tap(&d, &p, shot, 70, nav, 0) == PL_CARD && p.card == CARD_VIEW);
+	play_card(&s, &p);
+	CHECK(dana_tap(&d, &p, shot, 40, nav, 0) == PL_MAP);
+	CHECK(dana_tap(&d, &p, hole, 40, h - 8, 0) == PL_CARD && p.card == CARD_BOOK);
+	play_card(&s, &p);
+	CHECK(dana_tap(&d, &p, shot, 40, h - 8, 0) == 0);
+	CHECK(dana_tap(&d, &p, shot, 40, nav, 0) == PL_MAP);
+	CHECK(dana_tap(&d, &p, shot, 40, h - 8, 0) == PL_SCENE);
+	dana_drop(&d);
+	free(copy);
+	free(s.bits);
+	free(a.bits);
+	free(b.bits);
+}
+#endif
+
 static void dana_card_tests(void)
 {
 	Surface s = {0};
@@ -2205,6 +2273,9 @@ static void event_tests(void)
 
 	CHECK(strcmp(rec_event_name("Auld Kirk"), "Kirk Open") == 0);
 	CHECK(strcmp(rec_event_name("Par386 Falesia Grove"), "Falesia Cup") == 0);
+	CHECK(strcmp(rec_event_name("Par386 Fern Hollow"), "Fern Trophy") == 0);
+	CHECK(strcmp(rec_event_name("Coral Keys"), "Coral Open") == 0);
+	CHECK(strcmp(rec_event_name("Par386 Granite Ridge"), "Granite Cup") == 0);
 	CHECK(strcmp(rec_event_name("Par386 Add-on"), "Club Open") == 0);
 	rec_init(&rs);
 	rules_init(&r, "Par386 Auld Kirk", 2, 3, pars, 1);
@@ -2362,6 +2433,7 @@ static void draw_front(Surface *s, const Front *f)
 			CHECK(front_preview_band(s, d, len) == 0);
 			free(d);
 		}
+	if (id) CHECK(k > 0);
 }
 
 static void front_tests(void)
@@ -2497,6 +2569,46 @@ static void front_tests(void)
 	f.menu.sel = 2;
 	CHECK(front_key(&f, KEY_SELECT) == FR_REDRAW && f.dialog == DLG_NEW_ROUND);
 	CHECK(front_key(&f, KEY_SELECT) == FR_REDRAW && f.screen == SCR_PRACTICE);
+
+	/* The full list fills three pages. Check the order for either arrival
+	 * order, including the two courses outside the alphabetical list. */
+	{
+		static const char *db[] = {
+			"Par386 Fern Hollow", "Par386 Auld Kirk", "Par386 Banksia Heath", "Par386 Bracken Mere",
+			"Par386 Carrig Head", "Par386 Cascade Springs", "Par386 Coral Keys", "Par386 Crocodile Bend",
+			"Par386 Falesia Grove", "Par386 Saffron Dunes", "Par386 Sakura Bay", "Par386 Granite Ridge"
+		};
+		static const uint8_t art[] = { 10, 1, 4, 7, 2, 6, 11, 5, 9, 8, 3, 12 };
+		const char *shown[12];
+		int i, j;
+		for (i = 0; i < 12; i++) {
+			shown[i] = db[i] + 7;
+			for (j = 0; j < 12; j++) {
+				int order = rec_course_order(db[i], db[j], strcmp(db[i], db[j]));
+				CHECK(i < j ? order < 0 : i > j ? order > 0 : order == 0);
+			}
+		}
+		front_clubhouse(&f, 0);
+		front_courses(&f, shown, art, 12, 0);
+		f.menu.sel = MAIN_COURSES;
+		CHECK(front_key(&f, KEY_SELECT) == FR_REDRAW && f.screen == SCR_COURSES);
+		CHECK(f.course == 0 && f.menu.sel == 0);
+		for (i = 0; i < 12; i++) {
+			if (i && i % 4 == 0) {
+				f.menu.sel = 4;
+				CHECK(front_key(&f, KEY_SELECT) == FR_REDRAW && f.page == i / 4);
+			}
+			f.menu.sel = i % 4;
+			CHECK(front_preview(&f) == PIC_PREVIEW + 10 * art[i]);
+			if (art[i] >= 10)
+				for (scale = 1; scale <= 2; scale++) {
+					surface(&s, scale);
+					draw_front(&s, &f);
+					free(s.bits);
+				}
+		}
+		CHECK(front_key(&f, KEY_SELECT) == FR_REDRAW && f.screen == SCR_MENU && f.course == 11);
+	}
 
 	/* seven courses: pages of 4 with More and Back, round to the first */
 	{
@@ -2966,6 +3078,19 @@ int main(int argc, char **argv)
 
 	if (argc >= 3 && strcmp(argv[1], "--cpu") == 0)
 		return cpu_course(argv[2], argc > 3 ? atoi(argv[3]) : 8, argc > 4 ? atoi(argv[4]) : 0);
+#ifdef PAR_CE
+	if (argc == 3 && strcmp(argv[1], "--jornada-map") == 0) {
+		int i;
+		Course c;
+		if (!load_course(argv[2], &c)) return 2;
+		for (i = 0; i < 2; i++) {
+			jornada_map(&c, 214, i);
+			jornada_map(&c, 454, i);
+		}
+		printf("Jornada map: %d checks, %d failed\n", checks, fails);
+		return fails != 0;
+	}
+#endif
 	if (argc == 2 && strcmp(argv[1], "--dana-card") == 0) {
 		dana_card_tests();
 		printf("dana-card: %d checks, %d failed\n", checks, fails);

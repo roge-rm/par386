@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the hole sources for Bracken Mere, Saffron Dunes and Falesia Grove.
+"""Build the expansion courses, or just the folders named on the command line.
 
 The routing tables give centre lines, ground heights at their stations,
 fairway half widths and hazards in yards. Optional hazards list the surface,
@@ -150,21 +150,167 @@ GROVE = [
          (sand(146, 242, 13, 15, 17), sand(127, 425, 12, 10, -15))),
 ]
 
+HOLLOW = [
+    hole("First Light", 3, (117, 124), (116,), (12, 10), (23,), ((25, 3),), green=(21, 18, -12)),
+    hole("Fox Run", 3, (98, 130), (145,), (11, 14), (26,), ((-22, -10),), green=(19, 16, 24)),
+    hole("Moss Bank", 3, (143, 118), (132,), (17, 10), (22,), ((19, 12),),
+         (pool(81, 104, 17, 29, 12),), (18, 20, -20)),
+    hole("Bluebells", 3, (107, 89), (164,), (10, 12), (24,), ((-24, 6), (22, -12)), green=(20, 17, 14)),
+    hole("Mill Race", 3, (119, 148), (126,), (12, 11), (25,), (),
+         (pool(120, 77, 56, 7, -8),), (22, 15, -12)),
+    hole("The Glade", 3, (136, 108), (179,), (19, 11), (28,), ((-23, -7),),
+         (sand(133, 151, 10, 6, 35),), (18, 21, 9)),
+    hole("Birdsong", 3, (114, 99), (108,), (9, 11), (21,), ((19, -9), (-19, 9)), green=(16, 15, -18)),
+    hole("Red Cedar", 3, (93, 124), (156,), (8, 13), (22,), ((-21, -9),),
+         (sand(146, 161, 9, 14, -9),), (17, 19, 28)),
+    hole("Pond House", 3, (136, 111), (188,), (14, 12), (27,), ((-23, 5),),
+         (pool(153, 152, 23, 32, 28),), (20, 18, -32)),
+    hole("The Needle", 3, (116, 144), (182,), (10, 15), (21,), ((-18, -9), (19, 6)), green=(14, 21, -8)),
+    hole("Boulder Brook", 3, (145, 102), (167,), (18, 10), (22,), ((-19, 14),),
+         (pool(124, 126, 61, 10, 10), sand(126, 165, 9, 12)), (19, 15, 16)),
+    hole("High Shelf", 3, (105, 119), (145,), (12, 20), (20,), ((-16, -15), (18, -14)), green=(18, 14, -5)),
+    hole("Woodpecker", 3, (132, 87), (210,), (21, 11), (26,), ((23, 3),),
+         (sand(64, 194, 10, 15, -20),), (19, 21, 24)),
+    hole("Spring Pool", 3, (101, 133), (128,), (15, 13), (19,), ((-18, 9),),
+         (pool(161, 109, 15, 26, -18),), (16, 16, -14)),
+    hole("The Saddle", 3, (148, 115), (201,), (11, 15), (22,), ((-19, -11), (19, 13)),
+         (sand(142, 165, 10, 12),), (16, 19, 24)),
+    hole("Stillwater", 3, (121, 148), (159,), (13, 9), (24,), ((23, 6),),
+         (pool(114, 141, 18, 38, 15),), (17, 15, -30)),
+    hole("Raven Rock", 3, (98, 132), (232,), (24, 10), (26,), ((-24, -2),),
+         (sand(157, 213, 12, 9, 24),), (20, 20, 9)),
+    hole("The Footbridge", 3, (144, 112), (190,), (16, 12), (22,), ((-20, 7), (19, -7)),
+         (pool(112, 144, 54, 11, -13),), (16, 16, 18)),
+]
+
+KEYS = [
+    hole("Palm Quay", 4, (108, 134, 117), (242, 378), (5, 7, 5), (29, 24), ((22, -9),),
+         (sand(110, 230, 11, 17, -20),)),
+    hole("Blue Channel", 3, (144, 106), (161,), (7, 5), (25,), ((-23, 5),),
+         (pool(122, 96, 62, 18, -9),), (21, 16, 14)),
+    hole("Catamaran", 5, (90, 122, 158, 117), (248, 400, 522), (5, 6, 4, 7), (27, 22, 25),
+         ((-22, -6), (19, 12)), (pool(114, 382, 25, 50, -14), sand(149, 249, 12, 16, 16))),
+    hole("Conch Shell", 4, (142, 108, 91), (231, 392), (8, 5, 6), (26, 22), ((24, 1),),
+         (pool(112, 132, 68, 18, 14), sand(84, 240, 13, 9, 34)), (19, 16, -17)),
+    hole("Trade Winds", 4, (105, 98, 158), (257, 430), (6, 4, 6), (28, 27), ((-22, 9),),
+         (pool(150, 263, 26, 46, 14), sand(176, 400, 11, 14)), (19, 19, 25)),
+    hole("Pearl Bank", 3, (112, 139), (142,), (5, 4), (22,), ((-20, -13), (17, 14)),
+         (pool(147, 91, 53, 16, 19),), (17, 16, 23)),
+    hole("Salt Creek", 4, (149, 123, 84), (206, 344), (4, 6, 5), (26, 21), ((-22, 2),),
+         (pool(120, 271, 60, 13, -12), sand(144, 207, 11, 8, -40))),
+    hole("Flying Fish", 5, (102, 145, 121, 152), (239, 442, 552), (7, 5, 8, 5), (30, 25, 24),
+         ((23, 1), (-17, -14)), (pool(126, 124, 55, 21, -15), sand(118, 243, 13, 13), sand(151, 393, 10, 15))),
+    hole("Reef Point", 3, (142, 111), (200,), (8, 5), (27,), ((-22, 9),),
+         (pool(144, 154, 23, 35, -17),), (20, 19, -15)),
+    hole("Marina", 4, (94, 138, 161), (239, 396), (5, 6, 5), (27, 23), ((-21, -5),),
+         (pool(106, 209, 16, 51, 25), sand(161, 242, 10, 12))),
+    hole("Low Tide", 4, (140, 150, 92), (251, 383), (5, 7, 6), (28, 24), ((22, 7),),
+         (pool(114, 314, 52, 14, 15), sand(167, 263, 10, 17, -30)), (19, 16, -19)),
+    hole("The Atoll", 3, (119, 121), (176,), (7, 4), (26,), ((-20, 10), (21, -9)),
+         (pool(116, 102, 66, 28, 2),), (18, 17, -28)),
+    hole("The Narrows", 5, (153, 110, 93, 143), (239, 407, 547), (7, 5, 7, 5), (26, 21, 25),
+         ((20, 4),), (pool(129, 376, 21, 49, -17), sand(86, 258, 11, 15), sand(116, 496, 9, 13))),
+    hole("Mangrove Cut", 4, (116, 93, 135), (231, 376), (4, 5, 4), (25, 25), ((-22, 0), (20, -14)),
+         (pool(88, 119, 54, 20, 12), pool(138, 241, 21, 37, -24))),
+    hole("Sand Dollar", 3, (105, 152), (183,), (7, 5), (24,), ((21, -6),),
+         (pool(124, 114, 60, 19, -16), sand(131, 198, 11, 8)), (18, 20, 16)),
+    hole("The Jetty", 4, (124, 150, 128), (251, 433), (5, 8, 6), (27, 24), ((-22, 3),),
+         (pool(161, 388, 23, 43, -8), sand(131, 238, 12, 9, 35))),
+    hole("Turtle Sound", 5, (113, 85, 138, 151), (246, 424, 536), (7, 5, 5, 6), (27, 26, 23),
+         ((21, 4), (-19, -12)), (pool(122, 328, 56, 16, -18), sand(106, 216, 10, 20, 24))),
+    hole("Harbour Light", 4, (147, 115, 89), (239, 413), (6, 8, 5), (25, 23), ((20, -11),),
+         (pool(124, 121, 56, 17, 13), pool(64, 370, 20, 38, 16), sand(139, 245, 12, 15)), (18, 19, -20)),
+]
+
+RIDGE = [
+    hole("Trailhead", 4, (102, 130, 146), (264, 437), (14, 10, 15), (27, 22), ((-21, -9), (21, 8)),
+         (sand(109, 246, 13, 17, -18), sand(157, 277, 10, 12)), (17, 18, 25)),
+    hole("Granite Pass", 5, (151, 108, 91, 140), (253, 438, 580), (10, 17, 12, 16), (25, 22, 20),
+         ((21, -4), (-16, -14)), (sand(84, 248, 14, 18), sand(132, 286, 12, 11), pool(135, 416, 22, 40, 18))),
+    hole("Switchback", 4, (130, 83, 153), (249, 415), (18, 9, 14), (23, 21), ((-21, 6), (16, -14)),
+         (sand(108, 246, 15, 18, 35), sand(113, 374, 10, 13)), (15, 19, -27)),
+    hole("Lookout", 3, (105, 144), (222,), (25, 12), (21,), ((-21, -4), (21, 10)),
+         (pool(162, 171, 27, 24, -10),), (17, 19, 19)),
+    hole("Uphill Grade", 4, (108, 126, 103), (264, 457), (8, 13, 20), (24, 20), ((-20, 2), (19, -9)),
+         (sand(148, 245, 12, 21, -10), sand(105, 296, 11, 14), sand(127, 414, 10, 14)), (16, 20, 11)),
+    hole("Black Spruce", 4, (142, 154, 91), (228, 389), (17, 12, 16), (22, 19), ((-16, -14), (18, 11)),
+         (pool(116, 244, 21, 44, 26), sand(173, 231, 10, 11)), (16, 16, -30)),
+    hole("Timberline", 5, (94, 126, 157, 120), (250, 441, 592), (12, 17, 22, 16), (25, 22, 23),
+         ((-22, 4), (18, -13)), (sand(146, 240, 13, 16), sand(129, 425, 14, 17, -26), sand(175, 467, 11, 15))),
+    hole("Snowmelt", 3, (143, 107), (188,), (14, 11), (20,), ((-20, 10), (21, -5)),
+         (pool(109, 137, 46, 18, -9),), (18, 14, -18)),
+    hole("The Clubhouse", 4, (147, 101, 89), (258, 473), (21, 13, 11), (26, 23), ((21, -12), (-21, 2)),
+         (pool(141, 244, 23, 49, 9), sand(77, 296, 13, 17), sand(103, 427, 11, 9)), (18, 20, 25)),
+    hole("High Meadow", 5, (112, 154, 103, 92), (249, 415, 563), (14, 9, 13, 19), (26, 23, 19),
+         ((-21, -2), (20, -6)), (sand(133, 254, 10, 17), pool(122, 344, 51, 13, 23), sand(120, 483, 13, 16))),
+    hole("Pinnacle", 3, (92, 132), (206,), (10, 17), (22,), ((-20, 6), (20, -12)),
+         (sand(114, 169, 12, 9, -26),), (17, 18, -13)),
+    hole("Split Rock", 4, (110, 143, 163), (245, 444), (12, 17, 12), (24, 20), ((-17, -11), (19, 7)),
+         (sand(137, 238, 8, 11), sand(162, 265, 10, 14), sand(182, 388, 12, 17)), (15, 20, -25)),
+    hole("The Ravine", 4, (141, 99, 121), (263, 452), (21, 11, 19), (23, 20), ((-20, 2), (17, -13)),
+         (pool(105, 330, 44, 12, -14), sand(77, 258, 11, 18), sand(128, 227, 11, 14)), (16, 17, 28)),
+    hole("Glacier Lake", 5, (97, 128, 149, 102), (240, 429, 587), (18, 12, 9, 13), (24, 23, 21),
+         ((19, 8), (-18, -9)), (sand(148, 262, 13, 12), pool(104, 428, 26, 64, -7), sand(135, 543, 12, 17))),
+    hole("The Chute", 3, (120, 99), (240,), (23, 11), (24,), ((-23, 4), (22, -10)),
+         (sand(79, 200, 10, 13),), (19, 20, 13)),
+    hole("Gamble", 4, (137, 150, 83), (211, 350), (19, 12, 10), (25, 18), ((-19, 8), (17, -13)),
+         (pool(101, 254, 25, 49, -16), sand(168, 233, 12, 14)), (16, 16, 31)),
+    hole("Bears Den", 4, (104, 80, 133), (269, 481), (12, 18, 14), (25, 22), ((21, 3), (-19, -12)),
+         (sand(103, 259, 11, 21, 12), sand(61, 286, 10, 12), pool(144, 419, 23, 32, -13)), (18, 18, -11)),
+    hole("Summit", 5, (148, 101, 130, 156), (260, 451, 603), (13, 19, 11, 18), (25, 21, 20),
+         ((21, -8), (-20, 3)), (sand(124, 260, 13, 17), pool(96, 411, 19, 47, 6), sand(154, 462, 11, 14),
+                              sand(132, 549, 13, 10)), (16, 19, 28)),
+]
+
 COURSES = {
     "brackenmere": ("Bracken Mere", 7, 11, 10, HEATH),
     "saffrondunes": ("Saffron Dunes", 8, 12, 11, DESERT),
     "falesiagrove": ("Falesia Grove", 9, 9, 10, GROVE),
+    "fernhollow": ("Fern Hollow", 10, 6, 9, HOLLOW),
+    "coralkeys": ("Coral Keys", 11, 17, 10, KEYS),
+    "graniteridge": ("Granite Ridge", 12, 11, 12, RIDGE),
 }
-CURVED_HOLES = {"brackenmere": 3, "saffrondunes": 8, "falesiagrove": 5}
+CURVED_HOLES = {"brackenmere": 3, "saffrondunes": 8, "falesiagrove": 5,
+                "fernhollow": 7, "coralkeys": 1, "graniteridge": 3}
 
 
 def shape(cx, cy, rx, ry, turn, limit, rng, n=20, wobble=0.11):
     return ellipse_pts(cx, cy, rx, ry, turn, n, WIDTH, limit, rng, wobble)
 
 
-def marks(n, style, line, total, limit, hazards, rng):
+def shoreline(n, line, limit):
+    """The beach follows one side of the hole, with a cove at each bend."""
+    side = 1 if n in (1, 2, 4, 7, 8, 10, 12, 13, 17) else -1
+    ys = np.linspace(0, limit, 14)
+    xs = np.interp(ys, [y for x, y in line], [x for x, y in line])
+    return side, xs + side * (60 + 10 * np.sin(ys / 34 + n) + 4 * np.cos(ys / 14)), ys
+
+
+def marks(n, style, line, total, limit, hazards, rng, coast):
     """Place vegetation clear of the cut and low ground close to water."""
     sx, sy = line[-1]
+    if style >= 10:
+        tall, low = {10: ("pine", "bush"), 11: ("palm", "bush"), 12: ("pine", "rock")}[style]
+        for d in np.arange(32, total + 20, 18 if style == 10 else 26):
+            (cx, cy), (dx, dy) = walk(line, d)
+            for side in (-1, 1):
+                margin = rng.uniform(37, 73) * side
+                for k in range(int(rng.integers(1, 4))):
+                    x = cx + dy * margin + rng.uniform(-6, 6)
+                    y = cy - dx * margin + rng.uniform(-7, 7)
+                    if not (8 < x < WIDTH - 8 and 10 < y < limit - 10):
+                        continue
+                    if coast:
+                        sign, xs, ys = coast
+                        if sign * (x - np.interp(y, ys, xs)) > -8:
+                            continue
+                    if any(math.hypot(x - hx, y - hy) <= max(rx, ry) + 3
+                           for _, hx, hy, rx, ry, _ in hazards):
+                        continue
+                    yield (low if k == 1 else tall), x, y, int(rng.integers(48, 87))
+        if n in (9, 18):
+            yield "house", sx + 25, sy + 28, 80
+        return
     sample_count = 10 if style == 8 else 25
     for k in range(sample_count):
         d = rng.uniform(35, total + 15)
@@ -202,7 +348,7 @@ def marks(n, style, line, total, limit, hazards, rng):
             yield "wall", sx - 31, y, 64
 
 
-def ground(style, line, rises, green, tees, hazards, limit, rng):
+def ground(style, line, rises, green, tees, hazards, limit, rng, coast):
     """Smooth grades through the fairway with flatter tees and greens."""
     width_cells = math.ceil(WIDTH / CELL) + 1
     length_cells = math.ceil(limit / CELL) + 1
@@ -219,6 +365,14 @@ def ground(style, line, rises, green, tees, hazards, limit, rng):
         ht += outer * (1.6 + 5.5 * broad) + 0.8 * detail
     elif style == 8:
         ht += outer * (3.1 + 6.8 * broad + 1.8 * np.sin(0.06 * yy + 0.07 * xx)) + 0.6 * detail
+    elif style == 10:
+        ht += outer * (5 + 6 * broad) + 0.5 * detail
+    elif style == 11:
+        sign, xs, ys = coast
+        inland = sign * (np.interp(yy, ys, xs) - xx)
+        ht = 2 + (ht + 0.6 * detail - 2) * smoothstep(inland / 20)
+    elif style == 12:
+        ht += outer * (7 + 9 * broad) + 1.3 * detail
     else:
         ht += outer * (6.6 * broad + np.clip((xx - gx) / 20, -3, 3)) + 1.1 * detail
     for surface, x, y, rx, ry, angle in hazards:
@@ -229,6 +383,13 @@ def ground(style, line, rises, green, tees, hazards, limit, rng):
         ht -= (2.5 if surface == "water" else 1.4) * smoothstep((1.3 - dd) * 2.0)
     # Keep distortion out of the putting surface while blending its shoulders.
     plane = rises[-1] + (gy - yy) * 0.014 + (gx - xx) * (0.008 if style == 9 else 0.004)
+    if style >= 10:
+        # Vary the direction of the break. The ridge has a second shelf.
+        angle = math.radians(green[2] * 5 + gx)
+        grade = (gx - xx) * math.cos(angle) + (gy - yy) * math.sin(angle)
+        plane = rises[-1] + grade * {10: 0.010, 11: 0.014, 12: 0.016}[style]
+        if style == 12:
+            plane += 0.14 * smoothstep((grade + 7) / 14)
     blend = smoothstep((np.hypot(xx - gx, yy - gy) - gyards * 0.75) / 14)
     ht = plane * (1 - blend) + ht * blend
     for x, y in tees:
@@ -244,16 +405,20 @@ def write_hole(folder, n, style, spec):
     limit = min(640, gy + 59)
     total = length(line)
     grx, gry, turn = spec["green"]
+    coast = shoreline(n, line, limit) if style == 11 else None
     angle = math.radians(turn)
     aim_x, aim_y = line[1]
     lines = [
         f"name {spec['name']}", f"par {par}", f"size {WIDTH} {limit}",
         f"heightmap hole-{n:02d}.png {CELL}", f"height 0 {STEP}",
-        "base bunker" if style == 8 else "base deep-rough",
+        "base bunker" if style in (8, 11) else "base deep-rough",
         f"aim {aim_x} {aim_y}", f"turn {(n * 53 + style * 23) % 360}", "",
     ]
     tees = []
-    for k, d in enumerate((0, 16, 32) if par == 3 else (0, 25, 53)):
+    distances = (0, 16, 32) if par == 3 else (0, 25, 53)
+    if style == 12:
+        distances = (0, 23, 45) if par == 3 else (0, 36, 78)
+    for k, d in enumerate(distances):
         (x, y), (dx, dy) = walk(line, d)
         offset = (0, -7, 8)[k] * (-1 if n % 2 else 1)
         x, y = clampxy((x + dy * offset, y - dx * offset), WIDTH, limit)
@@ -266,6 +431,14 @@ def write_hole(folder, n, style, spec):
     lines.append("")
     widths = spec["widths"]
     shapes = []
+    if coast:
+        sign, xs, ys = coast
+        edge = WIDTH if sign > 0 else 0
+        # Leave six yards of sand between the rough and the sea. A full
+        # beach drawn as a bunker would need a sand atlas the length of the hole.
+        inland = WIDTH - edge
+        shapes.append(("deep-rough", [(inland, 0), *zip(xs - 6 * sign, ys), (inland, limit)]))
+        shapes.append(("water", [(edge, 0), *zip(xs, ys), (edge, limit)]))
     if style == 8:
         # Irrigated tees and landing areas have separate edges in the waste sand.
         tx, ty = line[0]
@@ -297,9 +470,9 @@ def write_hole(folder, n, style, spec):
         lines.append(f"poly {surface} {pts_text(points)}")
     for x, y in tees:
         lines.append(f"rect tee {fmt(x - 6)} {fmt(y - 5)} {fmt(x + 6)} {fmt(y + 5)}")
-    for typ, x, y, size in marks(n, style, line, total, limit, hazards, rng):
+    for typ, x, y, size in marks(n, style, line, total, limit, hazards, rng, coast):
         lines.append(f"object {typ} {fmt(x)} {fmt(y)} 0 {size}")
-    Image.fromarray(ground(style, line, spec["rises"], spec["green"], tees, hazards, limit, rng)).save(
+    Image.fromarray(ground(style, line, spec["rises"], spec["green"], tees, hazards, limit, rng, coast)).save(
         folder / f"hole-{n:02d}.png")
     (folder / f"hole-{n:02d}.txt").write_text("\n".join(lines) + "\n")
 

@@ -149,6 +149,11 @@ void cpu_shot(const CpuView *v, uint8_t skill, uint32_t seed, CpuShot *o)
 	a = (angle)(a - (int16_t)(cross * 28 * k->read / 4));
 	c = ball_shape_carry(club, v->lie, shape);
 	roll = club < CLUB_PW ? c / 16 : 1;
+	/* On banks steeper than 1 in 6, add four yards per yard of climb to clear the slope. */
+	if (club == CLUB_LW && v->lie == LIE_DEEP_ROUGH) {
+		fixed rise = hole_height(v->hole, v->pin.x, v->pin.y) - hole_height(v->hole, v->ball.x, v->ball.y);
+		if (rise > pin / 6) want += rise >> (FIX_SHIFT - 2);
+	}
 	/* water to carry past what they trust of the carry: carry it by more
 	 * if a club can, else lay up short of it, clear of the roll */
 	{

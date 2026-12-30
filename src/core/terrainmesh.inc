@@ -52,14 +52,14 @@ static uint32_t SEC_CARD mesh_offset(const uint8_t *p)
 }
 
 /* Area in Q12 for a Q4 edge and a ball position in Q8 yards. */
-static int32_t mesh_ball_side(const uint8_t *a, const uint8_t *b, int32_t x, int32_t y)
+static int32_t SEC_BALL mesh_ball_side(const uint8_t *a, const uint8_t *b, int32_t x, int32_t y)
 {
 	int16_t ax = TILE_S16(a), ay = TILE_S16(a + 2);
 	return (TILE_S16(b) - (int32_t)ax) * (y - ay * 16L) -
 	       (TILE_S16(b + 2) - (int32_t)ay) * (x - ax * 16L);
 }
 
-static fixed mesh_ball_height(const TerrainMesh *mesh, vec2 ball, fixed fallback)
+static fixed SEC_BALL mesh_ball_height(const TerrainMesh *mesh, vec2 ball, fixed fallback)
 {
 	const uint8_t *tile = mesh->data + 2;
 	int32_t x = ball.x >> 8, y = ball.y >> 8;
@@ -227,7 +227,12 @@ static uint32_t SEC_CARD mesh_work(const Surface *s, const RenderView *v, Job *j
 
 	if (!mesh->data || v->green || fit(s, &vh) < 0) return 0;
 	base = (render_work_size(s) + 7) & ~7UL;
+#ifdef PAR_CE
+	/* The Jornada and QVGA screens use the detailed mesh at scale 1. */
+	light_bytes = s->depth == 8 ? MULU16(v->hole->hm_w, v->hole->hm_h) : 0;
+#else
 	light_bytes = s->scale == 2 && s->depth == 8 ? MULU16(v->hole->hm_w, v->hole->hm_h) : 0;
+#endif
 	contact_bytes = s->depth < 8 ? (CONTACT_W / 4) * CONTACT_H * s->scale * s->scale : 0;
 	batch_bytes = light_bytes && terra_fn ? TERRA_MESH_TRIS * (sizeof(TerraTri) + sizeof(TerraTurf)) : 0;
 	if (j) {
@@ -268,11 +273,17 @@ static uint32_t SEC_CARD mesh_work(const Surface *s, const RenderView *v, Job *j
 static void SEC_DANA mesh_contact_batch(const Job *j, const TerraTris *draw)
 {
 	TerraTri faces[TERRA_TRIS_MAX];
-	TerraTris mask = *draw;
+	TerraTris mask;
+	const TerraTri *from = draw->tri;
 	int16_t width = CONTACT_W * j->r.scale, height = CONTACT_H * j->r.scale;
 	int16_t left = j->r.cx - width / 2, top = j->r.vh - height;
 	int16_t i, k;
 
+	/* Most batches lie entirely above the shoes and ball. */
+	for (i = 0; i < draw->n; i++, from++)
+		if (from->y[0] >= top || from->y[1] >= top || from->y[2] >= top) break;
+	if (i == draw->n) return;
+	mask = *draw;
 	mask.bits = j->mesh->contact;
 	mask.tri = faces;
 	mask.pat2 = contact_patterns;
@@ -284,8 +295,7 @@ static void SEC_DANA mesh_contact_batch(const Job *j, const TerraTris *draw)
 	mask.noise = 0;
 	mask.reflection = 0;
 	mask.n = 0;
-	for (i = 0; i < draw->n; i++) {
-		const TerraTri *from = draw->tri + i;
+	for (; i < draw->n; i++, from++) {
 		TerraTri *to = faces + mask.n;
 		if ((from->y[0] < top && from->y[1] < top && from->y[2] < top) ||
 		    (from->x[0] < left && from->x[1] < left && from->x[2] < left) ||
@@ -298,7 +308,10 @@ static void SEC_DANA mesh_contact_batch(const Job *j, const TerraTris *draw)
 		to->base = from->base == PAL_SAND ? 1 : from->base == PAL_WATER ? 2 :
 		           from->base == PAL_OOB ? 3 : 0;
 		to->lv = 0;
-		mask.n++;
+		if (++mask.n == TERRA_TRIS_MAX) {
+			terra_tris(&mask);
+			mask.n = 0;
+		}
 	}
 	if (mask.n) terra_tris(&mask);
 }
@@ -331,6 +344,24 @@ static int32_t SEC_CARD mesh_origin(const R *r, int16_t qx, int16_t qy)
 	return MULS16(r->camx >> 12, qx) + MULS16(r->camy >> 12, qy) + (frac >> 12);
 }
 
+/* The row renderer is idle. Of at least 160 bytes in prev, use half for
+ * the two four-column maps and the rest for the 64 sprites in left-edge
+ * order. The aligned wet row holds their bottom rows for the current tile. */
+static void SEC_BALL mesh_occ_order(const R *r)
+{
+	uint8_t *order = r->prev + (r->w >> 1);
+	uint16_t i, k;
+
+	for (i = 0; i < r->nobj; i++) {
+		k = i;
+		while (k && r->obj[order[k - 1]].c0 > r->obj[i].c0) {
+			order[k] = order[k - 1];
+			k--;
+		}
+		order[k] = (uint8_t)i;
+	}
+}
+
 static void SEC_BALL mesh_order(Job *j)
 {
 	const R *r = &j->r;
@@ -340,6 +371,7 @@ static void SEC_BALL mesh_order(Job *j)
 	int32_t z, side, far, limit;
 	uint16_t dx, dy, fx, fy, rx, ry;
 
+	mesh_occ_order(r);
 	w->origin_depth = mesh_origin(r, r->fx, r->fy);
 	w->origin_side = mesh_origin(r, r->rx, r->ry);
 	fx = r->fx < 0 ? -r->fx : r->fx; fy = r->fy < 0 ? -r->fy : r->fy;
@@ -375,23 +407,33 @@ static __inline__ uint16_t SEC_CARD mesh_divu(uint32_t n, uint16_t d)
 	return (uint16_t)n;
 }
 
-/* Use the word divide where its quotient fits. Correct the rounded divisor
- * against the original numerator for distances beyond 255 yards. */
-static int32_t SEC_CARD mesh_divide(int32_t numerator, int32_t depth)
+/* Above 32768 even the magnitude of INT32_MIN gives a word quotient. */
+static __inline__ int32_t SEC_CARD mesh_word_projection(int32_t n, uint16_t d)
 {
-	uint32_t n = numerator < 0 ? 0u - (uint32_t)numerator : (uint32_t)numerator;
-	uint32_t d = (uint32_t)depth, q, product;
+	uint32_t magnitude = n < 0 ? 0u - (uint32_t)n : (uint32_t)n;
+	int32_t q = mesh_divu(magnitude, d);
 
-	if (d <= 65535 && (n >> 16) < d) {
-		q = mesh_divu(n, (uint16_t)d);
-	} else if (d > 65535 && d <= 262143 && (n >> 18) < (d >> 2)) {
-		q = mesh_divu(n >> 2, (uint16_t)(d >> 2));
-		product = MULU16(q, d) + (MULU16(q, d >> 16) << 16);
-		while (product > n) { product -= d; q--; }
-	} else {
-		return numerator / depth;
+	return n < 0 ? -q : q;
+}
+
+/* For Q8 depths from 256 to just under 1024 yards, d is depth / 4.
+ * DIVU leaves the remainder above the quotient. Restore the two dropped
+ * bits and subtract the quotient's share of the missing divisor bits. */
+static __inline__ int32_t SEC_CARD mesh_far_projection(int32_t n, uint16_t d, uint16_t tail)
+{
+	uint32_t magnitude = n < 0 ? 0u - (uint32_t)n : (uint32_t)n;
+	uint32_t result = magnitude >> 2;
+	int32_t q;
+
+	/* Even INT32_MIN gives a quotient of at most 32768. */
+	__asm__ ("divu.w %1,%0" : "+d" (result) : "d" (d) : "cc");
+	q = (uint16_t)result;
+	if (tail) {
+		int32_t rem = (int32_t)((result >> 16) * 4 + (magnitude & 3)) - (int32_t)MULU16(q, tail);
+
+		while (rem < 0) { q--; rem += (int32_t)d * 4 + tail; }
 	}
-	return numerator < 0 ? -(int32_t)q : (int32_t)q;
+	return n < 0 ? -q : q;
 }
 
 /* A pair of word multiplies for the 32-bit projection numerator. */
@@ -401,11 +443,11 @@ static __inline__ int32_t SEC_CARD mesh_scale(int32_t n, uint16_t focal)
 	return MULS16(n >> 16, focal) * 65536L + (int32_t)MULU16(n, focal);
 }
 #else
-#define mesh_divide(n, d) ((n) / (d))
 #define mesh_scale(n, focal) ((n) * (focal))
 #endif
 
-static void SEC_CARD mesh_screen(R *r, MeshPoint *p)
+/* Keep projection in the tile loop to avoid a 68k segment call per vertex. */
+static inline void SEC_CARD mesh_screen(const R *r, MeshPoint *p)
 {
 	int32_t x = mesh_scale(p->side, r->f), y = mesh_scale(p->down, r->f);
 	int32_t depth = p->depth;
@@ -413,28 +455,36 @@ static void SEC_CARD mesh_screen(R *r, MeshPoint *p)
 #ifdef __m68k__
 	/* On closer tiles both projections usually fit a signed word quotient. */
 	if (depth <= INT16_MAX) {
-		int32_t limit = depth << 15;
-		if (x >= -limit && x < limit && y >= -limit && y < limit) {
-			int16_t d = (int16_t)depth;
-			__asm__ ("divs.w %2,%0\n\tdivs.w %2,%1" : "+&d" (x), "+&d" (y) : "d" (d) : "cc");
-			x = (int16_t)x;
-			y = (int16_t)y;
+		int32_t qx = x, qy = y;
+		uint8_t overflow;
+
+		__asm__ ("divs.w %3,%0\n\tbvs.s 1f\n\tdivs.w %3,%1\n1:\tsvs %2"
+		         : "+&d" (qx), "+&d" (qy), "=&d" (overflow) : "d" ((int16_t)depth) : "cc");
+		if (overflow) {
+			x /= depth;
+			y /= depth;
 		} else {
-			x = mesh_divide(x, depth);
-			y = mesh_divide(y, depth);
+			x = (int16_t)qx;
+			y = (int16_t)qy;
 		}
+	} else if (depth > 32768 && depth <= 65535) {
+		x = mesh_word_projection(x, (uint16_t)depth);
+		y = mesh_word_projection(y, (uint16_t)depth);
+	} else if (depth >= 65536 && depth <= 262143) {
+		uint16_t d = (uint16_t)(depth >> 2), tail = (uint16_t)(depth & 3);
+		x = mesh_far_projection(x, d, tail);
+		y = mesh_far_projection(y, d, tail);
 	} else
 #endif
 	{
-		x = mesh_divide(x, depth);
-		y = mesh_divide(y, depth);
+		x /= depth;
+		y /= depth;
 	}
 	x += r->cx;
 	y += r->yh;
 
 	p->x = (int16_t)(x < -MESH_TILE_COORD ? -MESH_TILE_COORD : x > MESH_TILE_COORD ? MESH_TILE_COORD : x);
 	p->y = (int16_t)(y < -MESH_TILE_COORD ? -MESH_TILE_COORD : y > MESH_TILE_COORD ? MESH_TILE_COORD : y);
-	r->st->divides += 2;
 }
 
 static const uint8_t *SEC_CARD mesh_tile(const Job *j)
@@ -444,14 +494,17 @@ static const uint8_t *SEC_CARD mesh_tile(const Job *j)
 }
 
 /* Skip objects beyond this tile's horizontal and vertical screen bounds. */
-static void SEC_CARD mesh_occ_candidates(Job *j, uint16_t nv, int32_t depth)
+static void SEC_BALL mesh_occ_candidates(Job *j, uint16_t nv, int32_t depth)
 {
 	const R *r = &j->r;
 	MeshWork *w = j->mesh;
+	const uint8_t *order = r->prev + (r->w >> 1);
+	uint8_t *ends = r->prev + (r->w >> 2);
+	int16_t *bottom = (int16_t *)r->wet;
 	const MeshPoint *p;
 	const RObj *o;
 	int16_t left = r->w, right = -1, top = r->vh;
-	uint16_t i;
+	uint16_t i, k, start, end;
 
 	w->oc_count = 0;
 	if (!r->nobj || (r->obj[r->nobj - 1].depth >> 8) - MESH_OCC_BIAS <= depth) return;
@@ -466,24 +519,139 @@ static void SEC_CARD mesh_occ_candidates(Job *j, uint16_t nv, int32_t depth)
 			if (p->y < top) top = p->y;
 		}
 	}
-	for (i = 0, o = r->obj; i < r->nobj; i++, o++)
-		if (o->clip != NO_CLIP && (o->depth >> 8) - MESH_OCC_BIAS > depth &&
-		    left < o->c1 && right >= o->c0 && top + 1 < o->y0 + o->dh)
-			w->occludable[w->oc_count++] = (uint8_t)i;
+	start = end = 0;
+	for (i = 0; i < r->nobj; i++) {
+		o = r->obj + order[i];
+		if (right < o->c0) break;
+		if (o->clip == NO_CLIP || left >= o->c1 ||
+		    top + 1 >= o->y0 + o->dh || (o->depth >> 8) - MESH_OCC_BIAS <= depth) continue;
+		k = w->oc_count++;
+		w->occludable[k] = order[i];
+		bottom[k] = o->y0 + o->dh;
+		while (start < (uint16_t)((o->c1 + 3) >> 2)) r->prev[start++] = (uint8_t)k;
+		while (end < (uint16_t)(o->c0 >> 2)) ends[end++] = (uint8_t)k;
+	}
+	if (!w->oc_count) return;
+	while (start < (r->w >> 2)) r->prev[start++] = w->oc_count;
+	while (end < (r->w >> 2)) ends[end++] = w->oc_count;
 }
 
-static void SEC_CARD mesh_load(Job *j)
+#ifdef __m68k__
+/* Face indices are bytes. Look up the byte offset for each corner in
+ * both passes to save the 68k shift and add sequence for a MeshPoint. */
+#define POINT_OFFSET(i) ((i) * sizeof(MeshPoint))
+#define POINT_FOUR(i) POINT_OFFSET(i), POINT_OFFSET(i+1), POINT_OFFSET(i+2), POINT_OFFSET(i+3)
+#define POINT_ROW(i) POINT_FOUR(i), POINT_FOUR(i+4), POINT_FOUR(i+8), POINT_FOUR(i+12)
+static const int16_t mesh_point_offset[] = {
+	POINT_ROW(0), POINT_ROW(16), POINT_ROW(32), POINT_ROW(48),
+	POINT_ROW(64), POINT_ROW(80), POINT_ROW(96), POINT_ROW(112),
+	POINT_ROW(128), POINT_ROW(144), POINT_ROW(160), POINT_ROW(176),
+	POINT_ROW(192), POINT_ROW(208), POINT_ROW(224), POINT_ROW(240)
+};
+#undef POINT_ROW
+#undef POINT_FOUR
+#undef POINT_OFFSET
+
+static const int16_t * mesh_offsets(void)
+{
+	return mesh_point_offset;
+}
+
+#define mesh_point(base, offsets, i) ((MeshPoint *)((uint8_t *)(base) + offsets[i]))
+
+#ifdef __palmos__
+#include <stddef.h>
+typedef char MeshBinLayout[offsetof(MeshPoint, depth) == 8 && offsetof(MeshPoint, y) == 14 ? 1 : -1];
+
+/* Use word indices for the outside flags, then for the rows and depths.
+ * A rejected face has a sum below the tile minimum. */
+static __inline__ int32_t SEC_BALL mesh_face_depth(const uint8_t *q, const uint8_t *outside,
+                                                  const int16_t *offsets, const MeshPoint *points)
+{
+	int16_t a, b, c;
+	int32_t sum;
+
+	__asm__ ("moveq #0,%0\n\tmoveq #0,%1\n\tmoveq #0,%2\n\t"
+	         "move.b (%4),%0\n\tmove.b 1(%4),%1\n\tmove.b 2(%4),%2\n\t"
+	         "move.b (%5,%0.w),%3\n\tand.b (%5,%1.w),%3\n\tand.b (%5,%2.w),%3\n\t"
+	         "bne.s 2f\n\t"
+	         "add.w %0,%0\n\tmove.w (%6,%0.w),%0\n\t"
+	         "add.w %1,%1\n\tmove.w (%6,%1.w),%1\n\t"
+	         "add.w %2,%2\n\tmove.w (%6,%2.w),%2\n\t"
+	         "move.w 14(%7,%0.w),%3\n\tcmp.w 14(%7,%1.w),%3\n\tbne.s 1f\n\t"
+	         "cmp.w 14(%7,%2.w),%3\n\tbeq.s 2f\n"
+	         "1:\tmove.l 8(%7,%0.w),%3\n\tadd.l 8(%7,%1.w),%3\n\t"
+	         "add.l 8(%7,%2.w),%3\n\tbra.s 3f\n"
+	         "2:\tmove.l #0x80000000,%3\n3:"
+	         : "=&d" (a), "=&d" (b), "=&d" (c), "=&d" (sum)
+	         : "a" (q), "a" (outside), "a" (offsets), "a" (points) : "cc", "memory");
+	return sum;
+}
+#endif
+#else
+#define mesh_point(base, offsets, i) ((base) + (i))
+#endif
+
+static void SEC_BALL mesh_bins(MeshWork *w, const uint8_t *p, uint16_t nt, int32_t lo, int32_t hi)
+{
+	const uint8_t *q, *outside = w->outside;
+	MeshPoint *points = w->points;
+	uint16_t *next = w->next + nt;
+#ifdef __m68k__
+	const int16_t *offsets = mesh_offsets();
+#endif
+	uint32_t span;
+	uint16_t shift = 0;
+	uint16_t k;
+
+	span = 3 * (uint32_t)(hi - lo);
+	while (span >= MESH_TILE_BINS) { span >>= 1; shift++; }
+	lo *= 3;
+	for (k = MESH_TILE_BINS; k;) w->bins[--k] = 0;
+	for (k = nt, q = p + nt * 5; k;) {
+		uint32_t bin;
+		int32_t sum;
+#if !defined(__m68k__) || !defined(__palmos__)
+		const MeshPoint *a, *b, *c;
+#endif
+
+		q -= 5;
+		k--;
+		next--;
+#if defined(__m68k__) && defined(__palmos__)
+		sum = mesh_face_depth(q, outside, offsets, points);
+		if (sum < lo) continue;
+#else
+		/* The triangle cannot reach the view if all three points miss the same edge. */
+		if (outside[q[0]] & outside[q[1]] & outside[q[2]]) continue;
+		a = mesh_point(points, offsets, q[0]);
+		b = mesh_point(points, offsets, q[1]);
+		c = mesh_point(points, offsets, q[2]);
+		if (a->y == b->y && b->y == c->y) continue;
+#ifndef __palmos__
+		if (q[3] == SURF_BUNKER) w->has_bunker = 1;
+#endif
+		sum = a->depth + b->depth + c->depth;
+#endif
+		bin = (uint32_t)(sum - lo) >> shift;
+		*next = w->bins[bin];
+		w->bins[bin] = (uint16_t)(k + 1);
+	}
+}
+
+static void SEC_BALL mesh_load(Job *j)
 {
 	R *r = &j->r;
 	MeshWork *w = j->mesh;
 	const uint8_t *d = j->r.h->terrain_mesh.data + 2 + 16 * w->order[w->cursor].index;
-	const uint8_t *p = j->r.h->terrain_mesh.data + mesh_offset(d), *q;
-	uint16_t nv = TILE_U16(d + 8), nt = TILE_U16(d + 10), k, bin;
-	MeshPoint *a, *b, *c;
-	int32_t lo = 0, hi = 0;
+	const uint8_t *p = j->r.h->terrain_mesh.data + mesh_offset(d);
+	uint16_t nv = TILE_U16(d + 8), nt = TILE_U16(d + 10), k;
+	uint16_t projected = nv;
+	MeshPoint *a;
+	uint8_t *outside = w->outside;
+	int32_t lo = INT32_MAX, hi = -INT32_MAX;
 	int16_t x, y;
-	uint32_t span;
-	uint8_t shift = 0;
+	int32_t height = w->height >> 8;
 
 #ifdef __palmos__
 	if (terra_fn) {
@@ -502,8 +670,22 @@ static void SEC_CARD mesh_load(Job *j)
 		goto loaded;
 	}
 #endif
-	for (k = 0, a = w->points; k < nv; k++, a++, p += 6) {
-		x = TILE_S16(p); y = TILE_S16(p + 2);
+	for (k = nv, a = w->points; k; k--, a++, p += 6) {
+		int16_t z;
+#ifdef __m68k__
+		/* An odd number of five-byte faces can leave the next tile unaligned. */
+		if (!((uint32_t)p & 1)) {
+			__asm__ ("move.w (%3),%0\n\tmove.w 2(%3),%1\n\tmove.w 4(%3),%2"
+			         : "=d" (x), "=d" (y), "=d" (z) : "a" (p) : "cc", "memory");
+		} else {
+			__asm__ ("move.b (%3),%0\n\tlsl.w #8,%0\n\tmove.b 1(%3),%0\n\t"
+			         "move.b 2(%3),%1\n\tlsl.w #8,%1\n\tmove.b 3(%3),%1\n\t"
+			         "move.b 4(%3),%2\n\tlsl.w #8,%2\n\tmove.b 5(%3),%2"
+			         : "=d" (x), "=d" (y), "=d" (z) : "a" (p) : "cc", "memory");
+		}
+#else
+		x = TILE_S16(p); y = TILE_S16(p + 2); z = TILE_S16(p + 4);
+#endif
 		if (w->light) {
 			a->u = x;
 			a->v = y;
@@ -513,41 +695,26 @@ static void SEC_CARD mesh_load(Job *j)
 		}
 		a->depth = (MULS16(x, r->fx) + MULS16(y, r->fy) - w->origin_depth) >> 10;
 		a->side = (MULS16(x, r->rx) + MULS16(y, r->ry) - w->origin_side) >> 10;
-		a->down = (w->height >> 8) - TILE_S16(p + 4);
-		if (!k || a->depth < lo) lo = a->depth;
-		if (!k || a->depth > hi) hi = a->depth;
-		if (a->depth < MESH_TILE_NEAR) w->outside[k] = MESH_OUT_NEAR;
-		else {
+		a->down = height - z;
+		if (a->depth < lo) lo = a->depth;
+		if (a->depth > hi) hi = a->depth;
+		if (a->depth < MESH_TILE_NEAR) {
+			/* A clipped face must pass the flat row test in mesh_bins.
+			 * All three behind the plane fail the outside test first. */
+			a->y = MESH_TILE_COORD + 1;
+			projected--;
+			*outside++ = MESH_OUT_NEAR;
+		} else {
 			mesh_screen(r, a);
-			w->outside[k] = (a->x < 0 ? MESH_OUT_LEFT : a->x >= r->w ? MESH_OUT_RIGHT : 0) |
+			*outside++ = (a->x < 0 ? MESH_OUT_LEFT : a->x >= r->w ? MESH_OUT_RIGHT : 0) |
 			                (a->y < 0 ? MESH_OUT_TOP : a->y >= r->vh ? MESH_OUT_BOTTOM : 0);
 		}
 	}
+	r->st->divides += (uint32_t)projected * 2;
 	mesh_occ_candidates(j, nv, lo);
 	w->native_tile = lo >= MESH_TILE_NEAR;
 	w->has_bunker = 0;
-	span = 3 * (uint32_t)(hi - lo);
-	while ((span >> shift) >= MESH_TILE_BINS) shift++;
-	lo *= 3;
-	for (k = 0; k < MESH_TILE_BINS; k++) w->bins[k] = 0;
-	for (k = nt, q = p + nt * 5; k;) {
-		uint8_t oa, ob, oc;
-
-		q -= 5;
-		k--;
-		/* The triangle cannot reach the view if all three points miss the same edge. */
-		oa = w->outside[q[0]]; ob = w->outside[q[1]]; oc = w->outside[q[2]];
-		if (oa & ob & oc) continue;
-		a = w->points + q[0]; b = w->points + q[1]; c = w->points + q[2];
-		if (!((oa | ob | oc) & MESH_OUT_NEAR) &&
-		    a->y == b->y && b->y == c->y) continue;
-#ifndef __palmos__
-		if (q[3] == SURF_BUNKER) w->has_bunker = 1;
-#endif
-		bin = (uint16_t)((uint32_t)(a->depth + b->depth + c->depth - lo) >> shift);
-		w->next[k] = w->bins[bin];
-		w->bins[bin] = (uint16_t)(k + 1);
-	}
+	mesh_bins(w, p, nt, lo, hi);
 #ifdef __palmos__
 loaded:
 #endif
@@ -567,15 +734,53 @@ static int16_t SEC_CARD mesh_cross(R *r, MeshPoint *out,
 	out->side = from->side + (to->side - from->side) * f / 4096L;
 	out->down = from->down + (to->down - from->down) * f / 4096L;
 	out->depth = depth;
-	r->st->divides++;
+	r->st->divides += 3;
 	mesh_screen(r, out);
 	return a == from ? (int16_t)f : (int16_t)(4096 - f);
 }
 
-static void SEC_DANA mesh_flush(Job *j, TerraTris *d)
+static void SEC_BALL curve_smooth(const R *r, const int16_t *row, int16_t y, const int16_t *above);
+
+/* The backdrop row is idle during a 4-bit approach. Keep two pairs
+ * of limits per ground row across time slices. */
+static int16_t SEC_BALL mesh_cut_top(const Job *j)
+{
+	const R *r = &j->r;
+	int16_t top = r->yh + 1;
+	if (terra_fn || r->lg != 2 || j->back > (13L << FIX_SHIFT)) return 0;
+	return r->vh - top <= BKD_MAX / 8 * r->scale ? top : 0;
+}
+
+static void SEC_BALL mesh_cuts(const Job *j, int finish)
+{
+	const R *r = &j->r;
+	int16_t i, y, top = mesh_cut_top(j);
+	if (!top) return;
+	for (i = 0; i < 4; i += 2) {
+		int16_t *span = (int16_t *)r->row + i;
+		int16_t prev[3] = {0}, row[3];
+		for (y = top; y < r->vh; y++, span += 4) {
+			if (!finish) {
+				span[0] = r->w;
+				span[1] = 0;
+				continue;
+			}
+			row[0] = span[0] < span[1] ? 2 : 0;
+			row[1] = span[0];
+			row[2] = span[1];
+			if (row[0] || prev[0]) curve_smooth(r, row, y, y == top ? row : prev);
+			prev[0] = row[0];
+			prev[1] = row[1];
+			prev[2] = row[2];
+		}
+	}
+}
+
+static void SEC_BALL mesh_flush(Job *j, TerraTris *d)
 {
 	if (j && j->mesh->contact) mesh_contact_batch(j, d);
 	if (terra_fn) terra_fn(TERRA_TRIS, d);
+	else if (j && mesh_cut_top(j)) terra_tris_edges(d, 0, (int16_t *)j->r.row, j->r.yh + 1);
 	else terra_tris(d);
 	d->n = 0;
 }
@@ -594,8 +799,12 @@ static void SEC_CARD mesh_occ_edge(R *r, const RObj *o, const MeshPoint *a,
 	if (left > right) return;
 	y = (int32_t)a->y * 65536L;
 	if (a->x != b->x) {
+#ifdef __m68k__
+		step = tri_slope(b->y - a->y, b->x - a->x);
+#else
 		step = ((int32_t)b->y - a->y) * 65536L / (b->x - a->x);
-		y += (left - a->x) * step;
+#endif
+		if (left != a->x) y += (left - a->x) * step;
 		r->st->divides++;
 	} else if (b->y < a->y) y = (int32_t)b->y * 65536L;
 	clip = r->pool + o->clip + left - o->c0;
@@ -611,31 +820,35 @@ static void SEC_CARD mesh_occ_triangle(Job *j, const MeshPoint *a, const MeshPoi
 {
 	R *r = &j->r;
 	MeshWork *w = j->mesh;
-	const MeshPoint *tri[3] = { a, b, c };
 	int16_t left = a->x < b->x ? a->x : b->x;
 	int16_t right = a->x > b->x ? a->x : b->x;
-	int16_t top = a->y < b->y ? a->y : b->y;
-	int32_t near = a->depth < b->depth ? a->depth : b->depth;
-	int32_t far = a->depth > b->depth ? a->depth : b->depth;
-	uint16_t i;
+	int16_t top;
+	uint16_t i, end;
 
 	if (c->x < left) left = c->x;
 	if (c->x > right) right = c->x;
+	if (left >= r->w || right < 0) return;
+	i = left <= 0 ? 0 : r->prev[left >> 2];
+	end = right >= r->w ? w->oc_count : r->prev[(r->w >> 2) + (right >> 2)];
+	if (i >= end) return;
+	top = a->y < b->y ? a->y : b->y;
 	if (c->y < top) top = c->y;
-	if (c->depth < near) near = c->depth;
-	if (c->depth > far) far = c->depth;
-	for (i = 0; i < w->oc_count; i++) {
-		const RObj *o = r->obj + w->occludable[i];
-		int32_t stop = (o->depth >> 8) - MESH_OCC_BIAS;
+	for (; i < end; i++) {
+		const RObj *o;
+		int32_t stop;
 
-		if (stop <= near || left >= o->c1 || right < o->c0 ||
-		    top + 1 >= o->y0 + o->dh) continue;
-		if (far <= stop) {
+		if (top + 1 >= ((const int16_t *)r->wet)[i]) continue;
+		o = r->obj + w->occludable[i];
+		if (left >= o->c1 || right < o->c0) continue;
+		stop = (o->depth >> 8) - MESH_OCC_BIAS;
+		if (a->depth >= stop && b->depth >= stop && c->depth >= stop) continue;
+		if (a->depth <= stop && b->depth <= stop && c->depth <= stop) {
 			mesh_occ_edge(r, o, a, b);
 			mesh_occ_edge(r, o, b, c);
 			mesh_occ_edge(r, o, c, a);
 		} else {
 			/* Keep only the part of the triangle in front of this sprite. */
+			const MeshPoint *tri[3] = { a, b, c };
 			MeshPoint crosses[2];
 			const MeshPoint *p[4], *u = tri[2], *v;
 			uint16_t k, n = 0, nc = 0;
@@ -653,18 +866,10 @@ static void SEC_CARD mesh_occ_triangle(Job *j, const MeshPoint *a, const MeshPoi
 	}
 }
 
-static void SEC_CARD mesh_draw(Job *j, TerraTris *d, const MeshPoint *a, const MeshPoint *b,
+static uint8_t SEC_CARD mesh_detail(Job *j, TerraTris *d, const MeshPoint *a, const MeshPoint *b,
                                      const MeshPoint *c, uint8_t material, uint8_t light)
 {
-	TerraTri *q;
-
-	if (j && j->mesh->oc_count) mesh_occ_triangle(j, a, b, c);
-	q = (TerraTri *)d->tri + d->n++;
-	q->x[0] = a->x; q->y[0] = a->y;
-	q->x[1] = b->x; q->y[1] = b->y;
-	q->x[2] = c->x; q->y[2] = c->y;
-	q->base = (int16_t)(PAL_TERRAIN + material * PAL_RAMP_N);
-	if (d->turf && (material <= SURF_BUNKER || material == SURF_TEE)) {
+	if (material <= SURF_BUNKER || material == SURF_TEE) {
 		TerraTurf *t = (TerraTurf *)d->turf + (d->n - 1);
 		t->u[0] = a->u; t->v[0] = a->v; t->light[0] = a->light;
 		t->u[1] = b->u; t->v[1] = b->v; t->light[1] = b->light;
@@ -694,16 +899,96 @@ static void SEC_CARD mesh_draw(Job *j, TerraTris *d, const MeshPoint *a, const M
 		}
 		light = mesh_detail_level(material, light);
 	}
-	/* Taper mowing contrast where the bands project to only a few pixels. */
-	if (material == SURF_FAIRWAY && !d->turf) {
+	return light;
+}
+
+static __inline__ void SEC_CARD mesh_copy_face(TerraTri *q, const MeshPoint *a, const MeshPoint *b,
+                                              const MeshPoint *c, uint8_t material)
+{
+	q->x[0] = a->x; q->y[0] = a->y;
+	q->x[1] = b->x; q->y[1] = b->y;
+	q->x[2] = c->x; q->y[2] = c->y;
+	q->base = (int16_t)(PAL_TERRAIN + material * PAL_RAMP_N);
+}
+
+/* Taper mowing contrast where the bands project to only a few pixels. */
+static __inline__ uint8_t SEC_CARD mesh_mowing(const MeshPoint *a, const MeshPoint *b,
+                                             const MeshPoint *c, uint8_t material, uint8_t light)
+{
+	if (material == SURF_FAIRWAY) {
 		int32_t sum_yards = (a->depth + b->depth + c->depth) >> 8;
 		int16_t taper = (int16_t)((sum_yards - 270) >> 5);
 		if (taper > MOW_CONTRAST) taper = MOW_CONTRAST;
 		if (taper > 0) light = (uint8_t)(light < MOW_MID ? light + taper : light - taper);
 	}
-	q->lv = light;
+	return light;
+}
+
+static __inline__ void SEC_CARD mesh_draw(Job *j, TerraTris *d, const MeshPoint *a, const MeshPoint *b,
+                                     const MeshPoint *c, uint8_t material, uint8_t light)
+{
+	TerraTri *q;
+
+	if (j && j->mesh->oc_count) mesh_occ_triangle(j, a, b, c);
+	q = (TerraTri *)d->tri + d->n++;
+	mesh_copy_face(q, a, b, c, material);
+	q->lv = d->turf ? mesh_detail(j, d, a, b, c, material, light) :
+	                  mesh_mowing(a, b, c, material, light);
 	if (d->n == (d->shade_grass ? TERRA_MESH_TRIS : TERRA_TRIS_MAX)) mesh_flush(j, d);
 }
+
+#if defined(__m68k__) && defined(__palmos__)
+#define MESH_PLAIN_TRIS (2 * TERRA_TRIS_MAX)
+
+/* On an unclipped tile without turf detail the 68k can fill the batch
+ * directly. Keep the bin cursor local until the next time slice. */
+static int SEC_BALL mesh_plain_tile(Job *j, TerraTris *d, const uint8_t *p, const int16_t *offsets,
+                                   RenderClock clk, uint32_t until, uint16_t *steps)
+{
+	MeshWork *w = j->mesh;
+	const MeshPoint *points = w->points;
+	const uint16_t *next = w->next;
+	const uint16_t *bin = w->bins + w->bin;
+	TerraTri *batch = (TerraTri *)d->tri, *out = batch + d->n;
+	uint16_t face = w->triangle, remaining = 16 - (*steps & 15);
+	int occlude = w->oc_count;
+
+	for (;;) {
+		while (face) {
+			int16_t k = face - 1;
+			const uint8_t *q = p + 5 * k;
+			const MeshPoint *a = mesh_point(points, offsets, q[0]);
+			const MeshPoint *b = mesh_point(points, offsets, q[1]);
+			const MeshPoint *c = mesh_point(points, offsets, q[2]);
+
+			face = next[k];
+			if (occlude) mesh_occ_triangle(j, a, b, c);
+			mesh_copy_face(out, a, b, c, q[3]);
+			out->lv = mesh_mowing(a, b, c, q[3], q[4]);
+			if (++out == batch + MESH_PLAIN_TRIS) {
+				d->n = MESH_PLAIN_TRIS;
+				mesh_flush(j, d);
+				out = batch;
+			}
+			if (!--remaining) {
+				if (clk && (int32_t)(clk() - until) >= 0) {
+					w->bin = bin - w->bins;
+					w->triangle = face;
+					d->n = out - batch;
+					return 0;
+				}
+				remaining = 16;
+			}
+		}
+		if (bin == w->bins) break;
+		face = *--bin;
+	}
+	*steps = 16 - remaining;
+	d->n = out - batch;
+	w->bin = -1;
+	return 1;
+}
+#endif
 
 static void SEC_CARD mesh_emit(Job *j, TerraTris *d, const MeshPoint *a, const MeshPoint *b,
                                      const MeshPoint *c, uint8_t material, uint8_t light)
@@ -922,13 +1207,24 @@ static int SEC_CARD mesh_paint(Job *j, RenderClock clk, uint32_t until,
 {
 	R *r = &j->r;
 	MeshWork *w = j->mesh;
-	TerraTri batch[TERRA_TRIS_MAX];
-	TerraTurf turf[TERRA_TRIS_MAX] = {{{0}, {0}, {0}, {0}}};
+	/* Plain tiles can use the turf space for a second batch of faces. */
+	union {
+		struct {
+			TerraTurf turf[TERRA_TRIS_MAX];
+			TerraTri batch[TERRA_TRIS_MAX];
+		} lit;
+#if defined(__m68k__) && defined(__palmos__)
+		TerraTri plain[MESH_PLAIN_TRIS];
+#endif
+	} local;
 	uint16_t face_order[TERRA_MESH_TRIS];
-	TerraTurf *detail = w->batch ? (TerraTurf *)(w->batch + TERRA_MESH_TRIS) : turf;
-	TerraTris draw = { r->bits, w->batch ? w->batch : batch, bayer_tab, patterns, grey_tab,
+#ifdef __m68k__
+	const int16_t *offsets = mesh_offsets();
+#endif
+	TerraTurf *detail = w->batch ? (TerraTurf *)(w->batch + TERRA_MESH_TRIS) : local.lit.turf;
+	TerraTris draw = { r->bits, w->batch ? w->batch : local.lit.batch, bayer_tab, patterns, grey_tab,
 	                   r->rb, r->w, r->vh, 0, r->lg, terra_fn && w->batch, w->light ? detail : 0,
-	                   (r->lg == 1 || terra_fn || w->light) ? pal_noise : 0,
+	                   (r->lg == 1 || r->lg == 2 || terra_fn || w->light) ? pal_noise : 0,
 	                   r->h->terrain_mesh.mow_phase,
 	                   r->lg == 3 && r->yh > 24 && (terra_fn || w->light) ? r->row : 0,
 	                   w->light ? w->green_u : 0, w->light ? w->green_v : 0 };
@@ -937,12 +1233,18 @@ static int SEC_CARD mesh_paint(Job *j, RenderClock clk, uint32_t until,
 	const uint8_t *p;
 	uint16_t k, steps = 0;
 
+	if (w->light && !w->batch)
+		for (k = 0; k < sizeof(local.lit.turf); k++) ((uint8_t *)local.lit.turf)[k] = 0;
+#if defined(__m68k__) && defined(__palmos__)
+	if (!terra_fn && !w->light) draw.tri = local.plain;
+#endif
 	if (!w->started) {
 		if (w->contact) {
 			uint16_t bytes = (CONTACT_W / 4) * CONTACT_H * r->scale * r->scale;
 			for (k = 0; k < bytes; k++) w->contact[k] = 0xff;
 		}
 		if (draw.reflection) mesh_reflection(r, grey_tab);
+		mesh_cuts(j, 0);
 		for (k = 0; k < r->nobj; k++) snap(r, &r->obj[k]);
 		mesh_order(j);
 		mesh_horizon(j, &draw);
@@ -961,6 +1263,12 @@ static int SEC_CARD mesh_paint(Job *j, RenderClock clk, uint32_t until,
 			native.bins = 0;
 			w->bin = -1;
 		}
+#if defined(__m68k__) && defined(__palmos__)
+		if (!terra_fn && !w->light && w->native_tile &&
+		    !mesh_plain_tile(j, &draw, p, offsets, clk, until, &steps)) goto pause;
+		/* Clipping fills batches of eight, including any faces carried over. */
+		if (!w->native_tile && !draw.turf && draw.n >= TERRA_TRIS_MAX) mesh_flush(j, &draw);
+#endif
 		while (w->bin >= 0) {
 			while (w->triangle) {
 				const uint8_t *q;
@@ -975,7 +1283,9 @@ static int SEC_CARD mesh_paint(Job *j, RenderClock clk, uint32_t until,
 				indexed = draw.shade_grass && !clipped;
 				/* ARM reads the projected points for an ordinary face. */
 				if (indexed && !w->oc_count && q[3] != SURF_BUNKER) goto queue_face;
-				a = w->points + q[0]; b = w->points + q[1]; c = w->points + q[2];
+				a = mesh_point(w->points, offsets, q[0]);
+				b = mesh_point(w->points, offsets, q[1]);
+				c = mesh_point(w->points, offsets, q[2]);
 				if (w->light && q[3] == SURF_BUNKER) {
 					mesh_sand_light(r->h, w, a);
 					mesh_sand_light(r->h, w, b);
@@ -1013,6 +1323,7 @@ queue_face:
 	}
 	if (draw.n) mesh_flush(j, &draw);
 	if (!mesh_address(j) && mesh_reframe(j)) return 0;
+	mesh_cuts(j, 1);
 	return 1;
 pause:
 	if (native.count) terra_fn(TERRA_MESH_FACES, &native);

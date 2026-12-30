@@ -204,15 +204,22 @@ static int16_t SEC_RENDER fit(const Surface *s, int16_t *vh)
 	return (int16_t)((*vh - (160 - RENDER_STATUS) * sc) / 2);
 }
 
-/* Give the landing area more room from 65 to 161 yards from the pin.
+/* Pull back and lift the horizon for longer shots.
  * Leave room above the horizon for the tallest 40-row backdrop. */
 static int16_t SEC_RENDER scene_frame(const Surface *s, const RenderView *v, int16_t *vh, fixed *back)
 {
 	vec2 pin = v->hole->pins[v->pin & 3];
 	int16_t yards = (int16_t)(vec2_len(vec2_sub(pin, v->ball)) >> 16);
-	int16_t raise = yards <= 65 ? 0 : yards >= 161 ? 8 : (yards - 65) / 12;
+	int16_t raise, extra;
 
-	*back = CAM_BACK + ((fixed)(raise / 2) << 16);
+	if (v->hole->terrain_mesh.data) {
+		raise = yards >= 144 ? 12 : yards / 6 - 12;
+		extra = yards >= 108 ? 9 : (yards + 6) / 12;
+	} else {
+		raise = yards <= 65 ? 0 : yards >= 161 ? 8 : (yards - 65) / 12;
+		extra = raise / 2;
+	}
+	*back = CAM_BACK + ((fixed)extra << 16);
 	return (int16_t)((HORIZON - raise) * s->scale + fit(s, vh));
 }
 
@@ -347,8 +354,23 @@ static int16_t SEC_RENDER ground_row(R *r, vec2 p, fixed depth)
 	return (int16_t)y;
 }
 
+/* Soften the perspective over the last 31 yards and keep the pole
+ * visible at four pixels on long shots. */
+static void SEC_BALL mesh_pin_size(R *r, const RenderView *v, RObj *o)
+{
+	int16_t sc = r->scale;
+	int32_t d = (vec2_len(vec2_sub(v->hole->pins[v->pin & 3], v->ball)) >> 12) + 31 * 16;
+	int16_t hp = (int16_t)((16000L * sc + (d >> 1)) / d);
+	r->st->divides++;
+	if (hp < 4 * sc) hp = 4 * sc;
+	o->dh = hp;
+	o->dw = 3 * sc + ((hp + 2) >> 2);
+	o->sh = (uint16_t)(sc + ((hp + 4) >> 3));
+	if (o->sh < 2 * sc) o->sh = 2 * sc;
+}
+
 /* Projects the hole's objects and the pin, keeping the ones in view. */
-static void SEC_RENDER gather(R *r, const RenderView *v, const RenderArt *a)
+static void SEC_RENDER gather(R *r, const RenderView *v, const RenderArt *a, int mesh)
 {
 	const Hole *h = r->h;
 	HoleObject ho;
@@ -405,27 +427,29 @@ static void SEC_RENDER gather(R *r, const RenderView *v, const RenderArt *a)
 		add_obj(r, &o);
 	}
 
-	/* The pin: a pole 2.4 yards tall with a flag 0.7 by 0.45 yards at the top, never too small to see. */
 	if (project(r, v->hole->pins[v->pin & 3], &o.depth, &sx)) {
 		int16_t pw = r->scale, fh, fw;
-		hp = (int32_t)(38 * r->f) / (o.depth >> 12);
-		fw = (int16_t)((int32_t)(11 * r->f) / (o.depth >> 12));
-		fh = (int16_t)((int32_t)(7 * r->f) / (o.depth >> 12));
-		r->st->divides += 3;
-		if (hp < 4 * r->scale) hp = 4 * r->scale;
-		if (hp > 2 * r->vh) hp = 2 * r->vh;
-		if (fw < 3 * r->scale) fw = 3 * r->scale;
-		if (fh < 2 * r->scale) fh = 2 * r->scale;
-		if (fw > r->w) fw = r->w;
-		if (fh > r->vh) fh = r->vh;
+		if (mesh) mesh_pin_size(r, v, &o);
+		else {
+			hp = (int32_t)(38 * r->f) / (o.depth >> 12);
+			fw = (int16_t)((int32_t)(11 * r->f) / (o.depth >> 12));
+			fh = (int16_t)((int32_t)(7 * r->f) / (o.depth >> 12));
+			r->st->divides += 3;
+			if (hp < 4 * r->scale) hp = 4 * r->scale;
+			if (hp > 2 * r->vh) hp = 2 * r->vh;
+			if (fw < 3 * r->scale) fw = 3 * r->scale;
+			if (fh < 2 * r->scale) fh = 2 * r->scale;
+			if (fw > r->w) fw = r->w;
+			if (fh > r->vh) fh = r->vh;
+			o.dh = (int16_t)hp;
+			o.dw = pw + fw;
+			o.sh = (uint16_t)fh;
+		}
 		base = ground_row(r, v->hole->pins[v->pin & 3], o.depth);
 		o.px = 0;
 		o.x0 = sx;
-		o.y0 = (int16_t)(base - hp);
-		o.dh = (int16_t)hp;
-		o.dw = pw + fw;
+		o.y0 = (int16_t)(base - o.dh);
 		o.sw = pw;
-		o.sh = (uint16_t)fh;
 		o.c0 = o.x0 < 0 ? 0 : o.x0;
 		o.c1 = o.x0 + o.dw > r->w ? r->w : o.x0 + o.dw;
 		o.clip = NO_CLIP;
@@ -1234,7 +1258,7 @@ static int SEC_RENDER sky(Job *j, const RenderData *bk, RenderClock clk, uint32_
 	ts->bk = bk->p;
 	ts->row = r->row;
 	/* The mesh draws its ground over the sky afterwards. */
-	ts->ybuf = j->mesh && r->lg == 2 && !terra_fn ? 0 : r->ybuf;
+	ts->ybuf = j->mesh && (r->lg == 1 || r->lg == 2) && !terra_fn ? 0 : r->ybuf;
 	ts->bayer = bayer;
 	ts->pat2 = pal_pat2;
 	ts->grey = pal_grey;
@@ -1277,8 +1301,68 @@ static void SEC_BALL draw_colour_obj(R *r, const RObj *o, uint32_t us, uint32_t 
 	r->st->sprite_px += t.pixels;
 }
 
+/* Keep both edges of the pole visible over light and dark grass. */
+static void SEC_BALL draw_pin(const R *r, const RObj *o, int mesh)
+{
+	int16_t x, y;
+	int contrast = mesh && r->lg < 3;
+	for (x = o->c0; x < o->c1; x++) {
+		int16_t clip = r->pool[o->clip + x - o->c0], ye, ys = o->y0 < 0 ? 0 : o->y0;
+		int16_t pole = x - o->x0 < (int16_t)o->sw;
+		int16_t edge = contrast && x - o->x0 == (int16_t)o->sw;
+		uint8_t *p;
+		ye = pole || edge ? o->y0 + o->dh : o->y0 + (int16_t)o->sh;
+		if (ye > clip) ye = clip;
+		if (ye > r->vh) ye = r->vh;
+		if (ys >= ye) continue;
+		p = pixp(r, x, ys);
+		for (y = ys; y < ye; y++, p += r->rb) {
+			uint8_t ink;
+			if (contrast) ink = pole || y == o->y0 ? PAL_WHITE : PAL_BLACK;
+			else if (mesh && pole && o->dh >= 10 * r->scale)
+				ink = (o->y0 + o->dh - 1 - y) & (4 * r->scale) ? PAL_GREY + 2 : PAL_WHITE;
+			else if (mesh && !pole && o->sh >= 3 * r->scale &&
+			         x < o->x0 + 2 * r->scale) ink = PAL_FLAG;
+			else ink = pole ? (uint8_t)(PAL_GREY + 7) :
+			           (uint8_t)(PAL_FLAG + 2 - (y - o->y0 >= (int16_t)o->sh - r->scale));
+			put(r, p, x, y, ink);
+		}
+	}
+}
+
+/* Set the foot of the sprite into the turf. Stay within its visible
+ * columns and darken only grass, leaving banks and water alone. */
+static void SEC_BALL object_contact(const R *r, const RObj *o)
+{
+	int16_t x, y, cx, cy, radius, height;
+	const int16_t *clip = r->pool + o->clip;
+	if (o->dh < 9 || o->dw < 5 || o->sw > 2 * o->sh) return;
+	cx = o->x0 + o->dw / 2;
+	cy = o->y0 + o->dh - 1;
+	if (cy < 0 || cy >= r->vh || cx < o->c0 || cx >= o->c1 ||
+	    cy >= clip[cx - o->c0]) return;
+	radius = (o->dw + 2) >> 2;
+	if (radius > 10 * r->scale) radius = 10 * r->scale;
+	height = radius >> 3;
+	for (y = cy - height; y <= cy + height && y < r->vh; y++) {
+		int16_t width = y == cy ? radius : radius * 2 / 3;
+		uint8_t *row;
+		if (y < 0) continue;
+		row = r->bits + MULU16(y, r->rb);
+		for (x = cx - width; x <= cx + width; x++) {
+			uint8_t ink, drop;
+			if (x < o->c0 || x >= o->c1 || y >= clip[x - o->c0]) continue;
+			ink = row[x];
+			if (ink < PAL_ROUGH || ink >= PAL_GREEN) continue;
+			drop = y == cy && x > cx - width / 2 && x < cx + width / 2 ? 3 : 1;
+			if (drop > ((ink - PAL_TERRAIN) & 7)) drop = (ink - PAL_TERRAIN) & 7;
+			row[x] = ink - drop;
+		}
+	}
+}
+
 /* An object sprite or the pin, clipped by the y-buffer it was given. */
-static void SEC_RENDER draw_obj(R *r, const RObj *o)
+static void SEC_RENDER draw_obj(R *r, const RObj *o, int mesh)
 {
 	int16_t x, y;
 	uint32_t us = 0, vs = 0;
@@ -1286,6 +1370,7 @@ static void SEC_RENDER draw_obj(R *r, const RObj *o)
 	if (o->clip == NO_CLIP) return;
 	r->st->objects++;
 	if (o->px) {
+		if (mesh && r->lg == 3) object_contact(r, o);
 		us = ((uint32_t)o->sw << 16) / (uint16_t)o->dw;
 		vs = ((uint32_t)o->sh << 16) / (uint16_t)o->dh;
 		r->st->divides += 2;
@@ -1295,18 +1380,7 @@ static void SEC_RENDER draw_obj(R *r, const RObj *o)
 		return;
 	}
 	if (!o->px) {
-		/* pin: pole sw wide in light grey, flag to its right in red */
-		for (x = o->c0; x < o->c1; x++) {
-			int16_t clip = r->pool[o->clip + x - o->c0], ye, ys = o->y0 < 0 ? 0 : o->y0;
-			int16_t pole = x - o->x0 < (int16_t)o->sw;
-			uint8_t *p;
-			ye = pole ? o->y0 + o->dh : o->y0 + (int16_t)o->sh;
-			if (ye > clip) ye = clip;
-			if (ye > r->vh) ye = r->vh;
-			p = pixp(r, x, ys);
-			for (y = ys; y < ye; y++, p += r->rb)
-				put(r, p, x, y, pole ? (uint8_t)(PAL_GREY + 7) : (uint8_t)(PAL_FLAG + 2 - (y - o->y0 >= (int16_t)o->sh - r->scale)));
-		}
+		draw_pin(r, o, mesh);
 		return;
 	}
 	{
@@ -1437,33 +1511,37 @@ static int16_t SEC_RENDER golfer_x(const RenderGolfer *g, const RenderData *d, u
 }
 
 /* Keep the shadow at the address pose's foot anchor during the swing. */
-static void SEC_DANA golfer_contact(const R *r, const RenderGolfer *g, int16_t bx, int16_t by)
+static void SEC_BALL golfer_contact(const R *r, const RenderGolfer *g, int16_t bx, int16_t by)
 {
 	const RenderData *d = &g->pose[POSE_ADDRESS];
 	uint16_t w, h;
-	int16_t dx, sx, sy, x, y, row, end;
+	int16_t dx, sx, sy, x, y, row, sc = r->scale;
 
 	if (!sprite(d, &w, &h)) return;
 	dx = (int16_t)be16(d->p + 4) - (int16_t)be16(d->p + 8);
 	sx = bx + (g->left ? -dx : dx);
 	sy = by + (int16_t)be16(d->p + 6) - (int16_t)be16(d->p + 10);
-	for (row = -1; row <= r->scale; row++) {
+	for (row = -3 * sc; row <= sc; row++) {
+		int16_t centre = sx + (row < 0 ? 2 * row : 0);
+		int16_t radius = 5 * sc - (row < 0 ? -row : row);
 		y = sy + row;
 		if (y < 0 || y >= r->vh) continue;
-		end = 4 * r->scale - (row != 0);
-		for (x = sx - end; x <= sx + end; x++) {
-			uint8_t *p, c, level, drop;
+		for (x = centre - radius; x <= centre + radius; x++) {
+			int16_t dist = x < centre ? centre - x : x - centre;
+			uint8_t c, level, drop = dist >= radius - sc || row < -sc || row == sc ? 1 : 3;
 			if (x < 0 || x >= r->w) continue;
-			if (r->lg == 1) {
-				if (!row || !((x + y) & 1)) plot(r, x, y, PAL_BLACK, 0);
+			if (r->lg <= 1) {
+				if (drop == 3 || !(x & 1 || y & 1)) plot(r, x, y, PAL_BLACK, 0);
 				continue;
 			}
-			p = pixp(r, x, y);
-			c = *p;
+			c = getpx(r, x, y);
+			if (r->lg == 2) {
+				setpx(r, x, y, (uint8_t)(c + drop > 15 ? 15 : c + drop), 0);
+				continue;
+			}
 			if (c < PAL_TERRAIN || c >= PAL_TERRAIN + PAL_TERRAIN_N) continue;
 			level = (uint8_t)((c - PAL_TERRAIN) & (PAL_RAMP_N - 1));
-			drop = !row && x > sx - end && x < sx + end ? 3 : 1;
-			*p = (uint8_t)(c - (level < drop ? level : drop));
+			setpx(r, x, y, (uint8_t)(c - (level < drop ? level : drop)), 0);
 		}
 	}
 }
@@ -2019,7 +2097,11 @@ int render_scene_visual_begin(Surface *s, const RenderView *v, const RenderArt *
 	Job *j = (Job *)work;
 	if (render_scene_begin(s, v, a, work, stats) < 0) return -1;
 	scene_visual_work(s, v, j);
+#ifdef PAR_CE
+	if (j->mesh && s->depth == 8) s->smooth_y1 = j->r.vh;
+#else
 	if (terra_fn && j->mesh && s->depth == 8) s->smooth_y1 = j->r.vh;
+#endif
 	return 0;
 }
 
@@ -2071,7 +2153,7 @@ int render_scene_step(void *work, RenderClock clk, uint32_t until)
 		}
 		switch (j->stage) {
 		case JS_GATHER:
-			gather(r, &j->v, a);
+			gather(r, &j->v, a, j->mesh != 0);
 			t = lap(r->st, RS_GATHER, t);
 			if (j->mesh) {
 				sky_start(j, &a->backdrop, (angle)(j->v.aim + j->v.hole->turn));
@@ -2101,7 +2183,7 @@ int render_scene_step(void *work, RenderClock clk, uint32_t until)
 		case JS_OBJECTS:
 			/* back to front */
 			while (j->k > 0) {
-				draw_obj(r, &r->obj[--j->k]);
+				draw_obj(r, &r->obj[--j->k], j->mesh != 0);
 				if (j->k > 0 && late(clk, until)) break;
 			}
 			t = lap(r->st, RS_OBJECTS, t);
@@ -2348,7 +2430,12 @@ static int SEC_RENDER map_draw(Surface *s, const RenderView *v, const MapBox *bo
 	uint8_t col[SURF_COUNT], xcell[480];
 	uint8_t wide = mode == MAP_WIDE, banked = target || mode == MAP_SIDE_BASE;
 
+#ifdef PAR_CE
+	/* The double-scale Jornada centre fits the regular full-height view. */
+	if (s->fullview && s->scale == 1) {
+#else
 	if (s->fullview) {
+#endif
 		if (s->scale != 1 || s->w < 16 || s->w > (int16_t)sizeof xcell || (s->w & 7) || s->h < 16) return -1;
 		r.vh = s->h;
 	} else if (fit(s, &r.vh) < 0) return -1;
@@ -2500,10 +2587,18 @@ static fixed SEC_RENDER mulf(fixed a, fixed b)
 	return neg ? -(fixed)r : (fixed)r;
 }
 
+/* An 8.8 height difference fits an unsigned word in magnitude. */
+static fixed SEC_RENDER green_height(int32_t delta, fixed step)
+{
+	if ((uint32_t)step > 65535) return mulf(delta * 256, step);
+	if (delta < 0) return -(fixed)(MULU16(-delta, step) >> 8);
+	return (fixed)(MULU16(delta, step) >> 8);
+}
+
 /* Ground height in yards. */
 static fixed SEC_RENDER ground_z(const Hole *h, fixed x, fixed y)
 {
-	return h->base + mulf(hb_at(h, x, y) * 256, h->step);
+	return h->base + green_height(hb_at(h, x, y), h->step);
 }
 
 /* The green camera backs away and rises as the putt gets longer. */
@@ -2620,7 +2715,7 @@ typedef struct {
 	Surface s;                  /* the surface asked for */
 	uint8_t half, guide, done, shape_count, sp_shift, refine;
 	GPt rows[2][GRID_N], *far, *near;
-	fixed len, sp, back, up;     /* putt length, cell size, camera setback and height */
+	fixed len, back, up;         /* putt length, camera setback and height */
 	int16_t k, k0, k1, wide;    /* row to draw, the near and far bounds, and where to coarsen */
 	int16_t detail_x, detail_y; /* origin of the detail box, quarter yards */
 	uint32_t edges[GREEN_TILES]; /* cells touched by a polygon edge, one bit each */
@@ -2669,10 +2764,11 @@ static void SEC_RENDER green_edge(GJob *j, int16_t ax, int16_t ay, int16_t bx, i
 static fixed SEC_RENDER green_row(const GJob *j, int16_t k)
 {
 	if (k > j->wide) k = (int16_t)(j->wide + 2 * (k - j->wide));
-	return (fixed)k * j->sp;
+	return (fixed)((uint32_t)k << j->sp_shift);
 }
 
-static fixed SEC_RENDER green_cell(const GJob *j, int16_t i, int16_t k)
+/* Quarter yards, so a 2.14 camera direction gives a 16.16 offset directly. */
+static int16_t SEC_RENDER green_cell(const GJob *j, int16_t i, int16_t k)
 {
 	int16_t slot = (int16_t)(2 * i + 1);
 	int16_t dist = slot < 0 ? (int16_t)-slot : slot;
@@ -2680,7 +2776,8 @@ static fixed SEC_RENDER green_cell(const GJob *j, int16_t i, int16_t k)
 	/* Spread the outer columns to reach the sides of the view. */
 	if (dist > 11) dist = (int16_t)(11 + (dist - 11) * 3);
 	if (k > j->wide) dist = (int16_t)(dist + dist * (k - j->wide) / 4);
-	return (fixed)(slot < 0 ? -dist : dist) * (j->sp / 2);
+	dist <<= j->sp_shift - 15;
+	return slot < 0 ? -dist : dist;
 }
 
 /* Fills the triangles waiting in j->tl. */
@@ -3178,7 +3275,11 @@ static int SEC_RENDER green_begin(Surface *s, const RenderView *v, void *work, u
 	j->geometry = 0;
 	j->curves = 0;
 	fit(d, &r->vh);
-	if (!curves && terra_fn && h->terrain_mesh.data && !half && d->depth == 8) s->smooth_y1 = r->vh;
+#ifdef PAR_CE
+	if (!half && d->depth == 8) s->smooth_y1 = r->vh;
+#else
+	if (terra_fn && h->terrain_mesh.data && !half && d->depth == 8) s->smooth_y1 = r->vh;
+#endif
 	r->bits = d->bits;
 	r->rb = d->rowBytes;
 	r->w = d->w;
@@ -3227,7 +3328,6 @@ static int SEC_RENDER green_begin(Surface *s, const RenderView *v, void *work, u
 		sp <<= 1;
 		j->sp_shift++;
 	}
-	j->sp = sp;
 	j->k0 = (int16_t)-((len / 2 + sp - 1) / sp);
 	if (d->h > 160 * d->scale) j->k0 -= (int16_t)((len / 4 + sp - 1) / sp);
 	j->wide = (int16_t)((len * 3 / 2 + sp - 1) / sp);
@@ -3287,11 +3387,11 @@ int render_green_step(void *work, RenderClock clk, uint32_t until)
 		along_down = mulq(a + j->back, c.ps);
 		for (i = -n; i <= n; i++) {
 			GPt *g = &near[i + n];
-			fixed cx = green_cell(j, i, k);
-			fixed wx = wx0 + mulq(cx, c.rx), wy = wy0 + mulq(cx, c.ry);
+			int16_t cx = green_cell(j, i, k);
+			fixed wx = wx0 + MULS16(cx, c.rx), wy = wy0 + MULS16(cx, c.ry);
 			int32_t hb = hb_at(h, wx, wy);
 			g->hb = (uint16_t)hb;
-			up = mulf((hb - hbb) * 256, h->step) * GREEN_ZK - j->up;
+			up = green_height(hb - hbb, h->step) * GREEN_ZK - j->up;
 			depth = along_depth - mulq(up, c.ps);
 			down = -(along_down + mulq(up, c.pc));
 			if (depth < FIX_HALF) {
@@ -3300,7 +3400,7 @@ int render_green_step(void *work, RenderClock clk, uint32_t until)
 			}
 			g->depth = depth > 0x0FFFF000L ? 65535 : (uint16_t)(depth >> 12);
 			g->ground = vec2_make(wx, wy);
-			g->x = persp(cx, c.f, depth);
+			g->x = persp((fixed)cx * 16384, c.f, depth);
 			g->y = persp(down, c.f, depth);
 			if (g->x > 4000) g->x = 4000;
 			if (g->x < -4000) g->x = -4000;
@@ -3333,7 +3433,7 @@ int render_green_step(void *work, RenderClock clk, uint32_t until)
 					int16_t col = (int16_t)(i - n);
 					fixed cleft = green_cell(j, col, k);
 					fixed cright = green_cell(j, (int16_t)(col + 1), (int16_t)(k + 1));
-					fixed cc = (cleft + cright) / 2;
+					fixed cc = (cleft + cright) * 8192;
 					fixed cx = rowx + mulq(cc, c.rx), cy = rowy + mulq(cc, c.ry);
 					uint8_t sf = green_surface(j, cx, cy);
 					if (j->geometry) {
@@ -3462,7 +3562,20 @@ void render_camera(const Surface *s, const RenderView *v, RenderCam *c)
 /* v * f / d for d over 1 yard, clamped to the int16 range. */
 static int16_t SEC_RENDER persp(fixed v, int16_t f, fixed d)
 {
-	int32_t r = (v >> 8) * f / (d >> 8);
+	int32_t r;
+	v >>= 8;
+	d >>= 8;
+#ifdef __m68k__
+	if ((int16_t)v == v && d <= INT16_MAX) {
+		int32_t q = MULS16(v, f);
+		uint8_t overflow;
+
+		__asm__ ("divs.w %2,%0\n\tsvs %1" : "+d" (q), "=d" (overflow) : "d" ((int16_t)d) : "cc");
+		if (!overflow) r = (int16_t)q;
+		else r = v * f / d;
+	} else
+#endif
+		r = v * f / d;
 	if (r > 32000) r = 32000;
 	if (r < -32000) r = -32000;
 	return (int16_t)r;

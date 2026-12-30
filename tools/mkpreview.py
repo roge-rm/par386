@@ -19,6 +19,7 @@ from mkobj import OBJ_TREE, OBJ_PINE, OBJ_BUSH, OBJ_ROCK
 W, H = 208, 64      # pixels on a 320 screen, 104 x 32 logical units
 HORIZON = 26
 SKY, FAR, ROUGH, FAIRWAY, OBJECT = range(5)
+CLEAR, RIDGE, STREAM, GLINT, GREEN, SAND, SHADE = range(5, 12)
 
 # Per scenery: sky top and horizon colours, the distant band (kind, colour,
 # height), grass, rough and the sprites to stand about as
@@ -70,6 +71,26 @@ STYLES = {
             grass=(100, 155, 64), rough=(124, 126, 72),
             items=[(OBJ_TREE, 0, 22, 43, 25), (OBJ_PINE, 0, 181, 41, 24),
                    (mkstyle.OBJ_WALL, 0, 178, 53, 8), (mkstyle.OBJ_HOUSE, 0, 141, 31, 11)]),
+    10: dict(sky=((105, 158, 205), (244, 237, 209)), panorama=142,
+             grass=(114, 172, 64), rough=(54, 103, 36), river=(45, 2.6),
+             green=(102, 35, 37, 6), bunkers=[(138, 36, 12, 3)],
+             items=[(OBJ_PINE, 0, 16, 47, 41), (OBJ_PINE, 0, 37, 39, 27),
+                    (mkstyle.OBJ_HOUSE, 0, 57, 31, 11), (OBJ_PINE, 0, 184, 40, 32),
+                    (OBJ_PINE, 0, 167, 34, 16), (OBJ_BUSH, 0, 23, 53, 12),
+                    (OBJ_BUSH, 0, 186, 54, 11)]),
+    11: dict(sky=((40, 141, 209), (215, 240, 245)), panorama=122,
+             grass=(105, 174, 75), rough=(72, 130, 52), green=(128, 36, 32, 5),
+             bunkers=[(94, 36, 13, 3), (161, 39, 9, 2)],
+             items=[(mkstyle.OBJ_PALM, 0, 22, 50, 41), (mkstyle.OBJ_PALM, 0, 43, 38, 23),
+                    (mkstyle.OBJ_PALM, 0, 186, 45, 35), (mkstyle.OBJ_PALM, 0, 170, 33, 15),
+                    (OBJ_BUSH, 0, 24, 53, 10), (OBJ_BUSH, 0, 193, 51, 10)]),
+    12: dict(sky=((81, 120, 178), (238, 215, 194)), panorama=550,
+             grass=(89, 154, 72), rough=(87, 108, 60), green=(81, 32, 24, 4),
+             bunkers=[(105, 34, 11, 2), (66, 37, 16, 3), (157, 49, 18, 5)],
+             items=[(OBJ_PINE, 0, 13, 43, 31), (OBJ_PINE, 0, 31, 39, 25),
+                    (OBJ_PINE, 0, 177, 38, 20), (OBJ_PINE, 0, 192, 44, 38),
+                    (OBJ_ROCK, 0, 18, 53, 15), (OBJ_ROCK, 0, 36, 54, 10),
+                    (mkstyle.OBJ_HOUSE, 0, 143, 30, 10)]),
 }
 
 
@@ -104,7 +125,7 @@ def paint(s):
     cl = np.clip((clouds - 0.6) * 2, 0, 0.4) * np.clip((HORIZON - 4 - y) / 8, 0, 1)
     img = img * (1 - cl[..., None]) + 245 * cl[..., None]
     # the distant band, hazed toward the sky
-    kind, col, bh = st['far']
+    kind, col, bh = st.get('far', ('panorama', haze, 0))
     prof = mkobj.vnoise((1, W), 26, 700 + s)[0]
     if kind == 'peak':
         prof = np.clip(0.7 * mkobj.vnoise((1, W), 40, 700 + s)[0] + 0.3 * mkobj.vnoise((1, W), 9, 710 + s)[0], 0, 1)
@@ -130,7 +151,15 @@ def paint(s):
         img[band] = far
         glint = band & (y > top_y[None, :]) & (r.random((H, W)) > 0.9)
         img[glint] = mix(far, (230, 236, 240), 0.5)
-    if kind == 'cliff':
+    if kind == 'panorama':
+        # Use the same section of the horizon as the 160-pixel game view.
+        left = st['panorama']
+        strip = mkobj.half(mkobj.expansion_backdrop(s))[:-2, left:left + W]
+        rows = slice(HORIZON - len(strip), HORIZON)
+        img[rows][strip > 0] = mkobj.PAL[strip[strip > 0]]
+        lab[:] = CLEAR
+        lab[rows][strip > 0] = RIDGE
+    elif kind == 'cliff':
         # a headland across the bay on the right: grass on top over a sheer
         # rock face down to the sea, the lighthouse on its point
         xs = np.arange(W)
@@ -286,6 +315,21 @@ def paint(s):
         bankd = wet & ((y - mid) > rt * 0.5)
         img[bankd] = img[bankd] * 0.85
         lab[wet] = FAR
+        if s == 10:
+            lab[wet] = STREAM
+            lab[wet & (y < mid)] = GLINT
+    if s == 11:
+        # The lagoon curves round a narrow tongue of sand.
+        inlet = 41 + 6 * np.cos((x - 126) / 30)
+        edge = np.maximum(inlet, 42 + 0.013 * (x - 107) ** 2)
+        beach = y >= edge
+        water = y > edge + 2
+        img[beach] = (240, 221, 172)
+        img[water] = (55, 158, 183)
+        img[water & (r.random((H, W)) > 0.94)] = (177, 220, 228)
+        lab[beach] = SAND
+        lab[water] = STREAM
+        lab[water & ((y // 2) % 3 == 1) & ((x + y) % 18 < 10)] = GLINT
     # a green (x, y, half width, half height), then big ragged bunkers
     # with a dark lip, cut into it
     if st.get('green'):
@@ -293,7 +337,7 @@ def paint(s):
         on = (np.hypot((x - gx_) / grx_, (y - gy_) / gry_) < 1) & ground
         img = np.where(on[..., None], np.asarray(mix((140, 196, 96), haze, 0.15))[None, None] *
                        (1 + 0.06 * ((x // 6 + y // 2) % 2 == 0))[..., None], img)
-        lab[on] = FAIRWAY
+        lab[on] = GREEN if 'panorama' in st else FAIRWAY
     for k, (bx, by, rx, ry) in enumerate(st.get('bunkers', [])):
         a = np.arctan2((y - by) / ry, (x - bx) / rx)
         rag = (1 + 0.16 * np.sin(a * 3 + k) + 0.1 * np.sin(a * 7 + 2 * k)
@@ -304,8 +348,15 @@ def paint(s):
         img[lip] = img[lip] * 0.6
         lit = 0.95 + 0.12 * (y - by) / ry
         img = np.where(sand[..., None], np.asarray((236, 222, 180), float)[None, None] * lit[..., None], img)
-        lab[lip] = ROUGH
-        lab[sand] = FAIRWAY
+        lab[lip] = SHADE if 'panorama' in st else ROUGH
+        lab[sand] = SAND if 'panorama' in st else FAIRWAY
+    if 'panorama' in st:
+        gx, gy = st['green'][:2]
+        pole = (x == gx) & (y >= gy - 13) & (y <= gy)
+        flag = (x >= gx) & (x < gx + 9) & (y >= gy - 13) & (2 * (y - gy + 13) <= 9 - (x - gx))
+        img[pole] = (34, 34, 34)
+        img[flag] = (227, 42, 27)
+        lab[pole | flag] = OBJECT
     # the sprites, far ones first, with a little haze on the far ones
     for typ, v, sx, sy, sh in sorted(st['items'], key=lambda it: it[3]):
         idx, ax, ay = sprite(s, typ, v, sh)
@@ -319,6 +370,11 @@ def paint(s):
                 if idx[j, i] and 0 <= y0 + j < H and 0 <= x0 + i < W:
                     img[y0 + j, x0 + i] = rgb[j, i]
                     lab[y0 + j, x0 + i] = OBJECT
+        if typ == mkstyle.OBJ_HOUSE and 'panorama' in st:
+            # At five rows high the cabin needs a light wall and a one-pixel door.
+            wall = (abs(x - sx) <= 7) & (y > sy - 6) & (y <= sy)
+            lab[wall] = CLEAR
+            lab[wall & (abs(x - sx) <= 1) & (y > sy - 4)] = SHADE
     return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)), lab
 
 

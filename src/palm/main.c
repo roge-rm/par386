@@ -1,19 +1,24 @@
 /* Palm platform code: launch handling, the screen, input and the event loop.
  * The game draws every screen itself into an offscreen window at the
  * screen's own depth (core gfx.c and ui.c) and copies it to the display. */
+#ifdef PAR_CE
+#include "platform.h"
+#else
 #define ALLOW_ACCESS_TO_INTERNALS_OF_WINDOWS
 #include <PalmOS.h>
 #include <VFSMgr.h>
 #include "resource.h"
+#include "sonykeys.h"
+#endif
 #include "front.h"
 #include "play.h"
 #include "screen.h"
-#include "sonykeys.h"
 #include "audio.h"
 #include "dana.h"
 #include "sound.h"
 #include "records.h"
 
+#ifndef PAR_CE
 #ifdef SMALL_SCREEN
 #define kMinRomVersion sysMakeROMVersion(3, 0, 0, sysROMStageRelease, 0)
 #else
@@ -31,6 +36,7 @@
 #define vchrTxCenter   0x013D
 #ifndef willSendUpKeyMask
 #define willSendUpKeyMask 0x0800  /* palmOne: a keyUpEvent comes when it's let go */
+#endif
 #endif
 
 static UInt16 gBgPic;         /* what the kept copy holds: a picture's ID or PIC_SCENE */
@@ -226,8 +232,13 @@ static void Redraw(void)
 	ScreenShowAll();
 }
 
-static Boolean gTxCenter;               /* the centre key has come as vchrTxCenter */
 static KeyGate gGate;                   /* one select per press */
+static Boolean gQuitting;
+
+#ifdef PAR_CE
+static void Quit(void);
+#else
+static Boolean gTxCenter;               /* the centre key has come as vchrTxCenter */
 
 /* Our keys, or KEY_NONE for ones the system should have (Home, power and the like).
  * The four app buttons are ours while the game runs: Select, Map, Scorecard and
@@ -285,8 +296,6 @@ static Boolean WakeKey(const EventType *e)
 	       (e->data.keyDown.modifiers & poweredOnKeyMask) != 0;
 }
 
-static Boolean gQuitting;
-
 static void Quit(void)
 {
 	EventType e;
@@ -296,6 +305,8 @@ static void Quit(void)
 	e.eType = appStopEvent;
 	EvtAddEventToQueue(&e);
 }
+
+#endif
 
 /* Redraws two menu lines from the kept picture and copies just those to the screen. */
 static Boolean RedrawLines(void)
@@ -359,6 +370,13 @@ static void GridRow(void *ctx, uint16_t row, const uint8_t *bytes, uint16_t len)
 	DmWrite(ctx, (UInt32)row * gLive.grid.stride, bytes, len);
 }
 
+enum { EC_OK, EC_MISSING, EC_NOMEM };
+
+#ifdef PAR_CE
+#define EnsureCourse(name) (DmFindDatabase(0, name) ? EC_OK : EC_MISSING)
+#define CardMayHave(name) false
+#define DropImported() ((void)0)
+#else
 /* Courses on an SD card. A card course is imported whole into RAM
  * (storage heap, not the dynamic heap) when it's picked or resumed and
  * deleted again when the round ends, so a card pulled out mid-round can't
@@ -493,8 +511,6 @@ static Boolean SEC_MENU FindVisit(const char *name, UInt16 vol, const char *path
 	return true;
 }
 
-enum { EC_OK, EC_MISSING, EC_NOMEM };
-
 /* EC_OK if the course is in RAM, else imports it from a card. */
 static UInt8 SEC_MENU EnsureCourse(const char *name)
 {
@@ -537,23 +553,26 @@ static void SEC_MENU DropImported(void)
 	ImpPrefSet(NULL);
 }
 
+#endif
+
 /* Adds a name to the sorted, capped course list, unless it's there. */
 static void SEC_MENU AddCourse(const char *name)
 {
-	UInt8 i;
+	UInt8 i, k;
 
-	for (i = 0; i < gCourseCount; i++)
-		if (StrCompare(gCourseNames[i], name) == 0) return;
-	i = gCourseCount;
-	if (i == FRONT_COURSES) {
-		if (StrCompare(gCourseNames[i - 1], name) <= 0) return;
-		i--;
-	} else gCourseCount++;
-	for (; i > 0 && StrCompare(gCourseNames[i - 1], name) > 0; i--)
-		StrCopy(gCourseNames[i], gCourseNames[i - 1]);
+	for (i = 0; i < gCourseCount; i++) {
+		int order = StrCompare(gCourseNames[i], name);
+		if (!order) return;
+		if (rec_course_order(gCourseNames[i], name, order) > 0) break;
+	}
+	if (i == FRONT_COURSES) return;
+	if (gCourseCount < FRONT_COURSES) gCourseCount++;
+	for (k = gCourseCount - 1; k > i; k--)
+		StrCopy(gCourseNames[k], gCourseNames[k - 1]);
 	StrCopy(gCourseNames[i], name);
 }
 
+#ifndef PAR_CE
 static Boolean SEC_MENU ListVisit(const char *name, UInt16 vol, const char *path, void *ctx)
 {
 	/* a course in RAM wins */
@@ -585,6 +604,7 @@ static Boolean SEC_MENU CardDetailsVisit(const char *name, UInt16 vol, const cha
 	VFSFileClose(f);
 	return false;
 }
+#endif
 
 static void GolferFramesFree(RenderGolfer *g, MemHandle *frames)
 {
@@ -883,6 +903,7 @@ static void SEC_MENU GridLoad(HoleSlot *slot, UInt16 index)
 	if (!index || !(h = DmQueryRecord(gCourseDb, index)) || MemHandleSize(h) != size) return;
 	if (!(data = MemHandleLock(h))) return;
 	p = data;
+#ifndef PAR_CE
 	if (SURF_COUNT >= 8 && SURF_COUNT <= 16 && !((UInt32)p & 1)) {
 		const UInt32 bias = (16 - SURF_COUNT) * 0x11111111UL;
 		while (left >= 4) {
@@ -894,6 +915,8 @@ static void SEC_MENU GridLoad(HoleSlot *slot, UInt16 index)
 			left -= 4;
 		}
 	}
+#endif
+
 	while (left) {
 		UInt8 pair = *p++;
 		if ((pair >> 4) >= SURF_COUNT || (pair & 15) >= SURF_COUNT) goto invalid;
@@ -910,14 +933,21 @@ invalid:
 static void SEC_DANA TerrainLoad(HoleSlot *slot, UInt16 hole)
 {
 	UInt16 records = DmNumRecords(gCourseDb), dir = gCourseHdr.hole_count + 1, index;
+#ifdef PAR_CE
+	Boolean compact = gS.depth < 8;
+#else
 	UInt32 cpu;
 	Boolean compact;
+#endif
 	MemHandle manifest, mesh;
 	const UInt8 *data;
 
 	if (records <= dir || !(manifest = DmQueryRecord(gCourseDb, dir))) return;
+#ifndef PAR_CE
 	compact = FtrGet(sysFtrCreator, sysFtrNumProcessorID, &cpu) != errNone ||
 	          !sysFtrNumProcessorIsARM(cpu);
+#endif
+
 	data = MemHandleLock(manifest);
 	if (!data) return;
 	index = course_terrain_record(data, MemHandleSize(manifest), gCourseHdr.hole_count, records, hole,
@@ -1067,7 +1097,11 @@ static Boolean SEC_MENU PlayStart(Boolean resume)
 		/* a fixed wind, for Frond replays that play the holes through */
 		seed = PLAY_SEED;
 #else
+#ifdef PAR_CE
+		seed = TimGetTicks();
+#else
 		seed = TimGetSeconds();
+#endif
 #endif
 		rules_init(&gRound, gCourseNames[gFront.course], gFront.players, c->hole_count, c->par, seed);
 		gRound.holeout = gFront.holeout;
@@ -1191,16 +1225,23 @@ static void Sound(void)
 	AudioTick(gPlaying && gPlay.view == PLAY_SCENE && snd_ambient_on(), gAnim);
 }
 
-static Boolean SEC_MENU DanaDraw(void)
+static Boolean SEC_MENU DanaDraw(Boolean show)
 {
 	Surface left, right;
 	unsigned changed;
 
 	if (!ScreenDanaPane(false, &left) || !ScreenDanaPane(true, &right)) return false;
 	changed = dana_draw(&gDana, &left, &right, &gPlay);
-	if (changed & DANA_LEFT) ScreenDanaShow(false, 0, left.h);
-	if (changed & DANA_RIGHT) ScreenDanaShow(true, 0, right.h);
+	if (!show) return changed != 0;
+	if (changed & (gPlay.left_layout ? DANA_RIGHT : DANA_LEFT))
+		ScreenDanaShow(gPlay.left_layout, gDana.map_y, gDana.map_h);
+	if (changed & (gPlay.left_layout ? DANA_LEFT : DANA_RIGHT))
+		ScreenDanaShow(!gPlay.left_layout, 0, right.h);
+#ifdef PAR_CE
+	if (changed & DANA_METER) ScreenDanaShow(!gPlay.left_layout, gDana.meter_y, gDana.meter_h);
+#else
 	if (changed & DANA_METER) ScreenDanaShow(!gPlay.left_layout, DANA_METER_Y, DANA_METER_H);
+#endif
 	return changed != 0;
 }
 
@@ -1211,7 +1252,7 @@ static void TurnStrip(void)
 
 	if (!gS.bits) return;
 	if (gS.fullview) {
-		DanaDraw();
+		DanaDraw(true);
 		return;
 	}
 	play_turn(&gS, &gPlay);
@@ -1316,7 +1357,7 @@ static void PlayFrame(void)
 		FrameMark();
 #endif
 		f = play_frame(&gPlay, &gS, NULL, NowMs());
-		if (gS.fullview) DanaDraw();
+		if (gS.fullview) DanaDraw(true);
 		if (f & PL_DIRTY) ScreenShow(&gPlay.dirty);
 		f &= ~PL_DIRTY;
 		if (f & ~PL_ANIM) {
@@ -1357,7 +1398,7 @@ static void PlayFrame(void)
 		SceneRender();
 		return;
 	}
-	if (gS.fullview) panels = DanaDraw();
+	if (gS.fullview) panels = DanaDraw(true);
 	if ((f & PL_DIRTY) || panels) {
 		if (faded) {
 			Int16 y = ViewRows();
@@ -1412,7 +1453,7 @@ static void PlayFrame(void)
  * scene draw and the map in ms, the average meter and flight frame in
  * 0.1 ms and the last shot's physics in ms; then the least free heap while
  * drawing and what the game uses of it, after the key is pressed again. */
-static void PlayStatus(void)
+static void SEC_BALL PlayStatus(void)
 {
 #ifdef DEBUG
 	char t[32];
@@ -1950,7 +1991,7 @@ static void PlayAct(int f)
 		if (gPlay.card != CARD_BOOK && ScreenKept() && gBgPic == PIC_SCENE) ScreenRestoreAll();
 		else gS.smooth_y1 = 0;
 		play_card(&gS, &gPlay);
-		if (gS.fullview) DanaDraw();
+		if (gS.fullview) DanaDraw(false);
 		ScreenShowAll();
 		if (gPlay.card == CARD_HOLE || gPlay.card == CARD_FINAL) SaveRound();
 	} else if ((f & PL_MAP) && gPlay.onmap && !gFadeBack && gPlay.mprep == 2 && ScreenSpareHas()) {
@@ -1984,14 +2025,14 @@ static void PlayAct(int f)
 		if (!gPlay.onmap) gMapTicks = TimGetTicks() - t0;
 #endif
 		PlayStatus();
-		if (gS.fullview) DanaDraw();
+		if (gS.fullview) DanaDraw(false);
 		ScreenShowAll();
 		gFadeBack = gPlay.onmap;
 		gAnim = (f & PL_ANIM) != 0;
 	} else if (f & PL_PANEL) {
 		URect u;
 		PlayStatus();
-		if (gS.fullview) DanaDraw();
+		if (gS.fullview) DanaDraw(true);
 		u.x = 0;
 		u.y = gS.h - RENDER_STATUS * gS.scale;
 		u.w = gS.w;
@@ -2074,7 +2115,7 @@ static void SEC_CARD RedrawCharacter(UInt8 preview)
 	for (i = 0; i < n; i++) ScreenShow(&dirty[i]);
 }
 
-static void Act(int r)
+static void SEC_BALL Act(int r)
 {
 	Sound();
 	if (r & FR_SOUND) AudioSetMode(gFront.sound);
@@ -2100,8 +2141,12 @@ static void Act(int r)
 			front_clubhouse(&gFront, 0);
 			front_message(&gFront, "Can't continue", "The saved round's\ncourse has changed.");
 		} else if (gFail == PF_MISSING) {
+#ifdef PAR_CE
+			StrCopy(gMsg, "Copy the PDB for\n");
+#else
 			/* the save stays for when the card is back */
 			StrCopy(gMsg, "Insert the card\nwith ");
+#endif
 			StrCat(gMsg, gRound.course + StrLen(kCoursePre));
 			front_clubhouse(&gFront, 1);
 			front_message(&gFront, "Course missing", gMsg);
@@ -2129,7 +2174,7 @@ static void Act(int r)
 /* n, or a tap in the top left corner, gives everyone par for the rest of
  * the hole and goes on to the next, for walking through a course's tee
  * views in Frond. */
-static void SkipHole(void)
+static void SEC_BALL SkipHole(void)
 {
 	UInt8 i;
 
@@ -2152,7 +2197,11 @@ static void ScreenLost(void)
 		SaveRound();
 		PlayEnd();
 	}
+#ifdef PAR_CE
+	MessageBox(ce_window, L"Out of memory.", L"Par 386", MB_OK);
+#else
 	FrmAlert(MemoryAlert);
+#endif
 	gate_flush(&gGate);
 	Quit();
 }
@@ -2191,13 +2240,27 @@ static void SEC_MENU Resized(void)
 	} else if (gPlay.view == PLAY_CARD) {
 		gfx_fill(&gS, 0, 0, gS.w, gS.h, UIC_BLACK);
 		play_card(&gS, &gPlay);
-		if (gS.fullview) DanaDraw();
+		if (gS.fullview) DanaDraw(false);
 		ScreenShowAll();
 	} else {
 		SceneRender();
 	}
 }
 
+static void Tap(Int16 x, Int16 y)
+{
+	if (gPlaying) {
+		PlayInput(true, x, y, 0);
+	} else if (DanaFront()) {
+		Act(front_dana_tap(&gFront, x, y));
+	} else {
+		Int16 ox, oy;
+		FrontOrigin(&ox, &oy);
+		Act(front_tap(&gFront, x - ox / gS.scale, y - oy / gS.scale));
+	}
+}
+
+#ifndef PAR_CE
 static Boolean MainFormHandleEvent(EventType *e)
 {
 	switch (e->eType) {
@@ -2239,15 +2302,7 @@ static Boolean MainFormHandleEvent(EventType *e)
 			return true;
 		}
 #endif
-		if (gPlaying) {
-			PlayInput(true, e->screenX, e->screenY, 0);
-		} else if (DanaFront()) {
-			Act(front_dana_tap(&gFront, e->screenX, e->screenY));
-		} else {
-			Int16 ox, oy;
-			FrontOrigin(&ox, &oy);
-			Act(front_tap(&gFront, e->screenX - ox / gS.scale, e->screenY - oy / gS.scale));
-		}
+		Tap(e->screenX, e->screenY);
 		return true;
 	default:
 		return false;
@@ -2280,7 +2335,10 @@ static void EventLoop(void)
 		/* a tick between frames while the meter or the ball moves, or until the next step of a sound */
 		Sound();
 		EvtGetEvent(&e, gAnim || (gNext < 2 && CardWaiting()) ? 1 : AudioWait());
-		if (gAnim) PlayFrame();
+		/* Score a meter press before drawing another frame. PlayInput draws its own. */
+		if (gAnim && !((gPlay.state == PS_UP || gPlay.state == PS_DOWN) &&
+		    (e.eType == penDownEvent || (e.eType == keyDownEvent && MapKey(&e) == KEY_SELECT &&
+		     !(e.data.keyDown.modifiers & autoRepeatKeyMask))))) PlayFrame();
 		if (e.eType == nilEvent && gPlaying) {
 			if (gNext < 2 && CardWaiting()) NextPrep();
 			continue;
@@ -2345,6 +2403,8 @@ static void EventLoop(void)
 	} while (e.eType != appStopEvent);
 }
 
+#endif
+
 /* Finds the installed course databases (type Crse, ours, in RAM or on a card) and gives their
  * names, less "Par386 ", to the clubhouse, sorted, the first picked. */
 static void SEC_MENU FindCourses(void)
@@ -2367,7 +2427,9 @@ static void SEC_MENU FindCourses(void)
 		if (StrNCompare(name, kCoursePre, pre) != 0 || !name[pre]) continue;
 		AddCourse(name);
 	}
+#ifndef PAR_CE
 	if (HaveVfs()) CardScan(ListVisit, NULL);
+#endif
 	/* Get tee sets, hole counts and preview scenery from each header. */
 	for (k = 0; k < gCourseCount; k++) {
 		shown[k] = gCourseNames[k] + pre;
@@ -2381,37 +2443,21 @@ static void SEC_MENU FindCourses(void)
 			DmCloseDatabase(db);
 		}
 	}
+#ifndef PAR_CE
 	if (HaveVfs()) CardScan(CardDetailsVisit, scenery);
+#endif
 	front_courses(&gFront, shown, scenery, gCourseCount, 0);
 }
 
-/* Globals are only safe on a normal launch, so other launch codes do nothing here. */
-UInt32 PilotMain(UInt16 cmd, void *cmdPBP, UInt16 launchFlags)
+static void SEC_BALL GameStart(void)
 {
-	UInt32 rom = 0;
-
-	if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
-	FtrGet(sysFtrCreator, sysFtrNumROMVersion, &rom);
-	if (rom < kMinRomVersion) {
-		FrmAlert(RomIncompatibleAlert);
-		return sysErrRomIncompatible;
-	}
-#ifdef DEBUG
-	gHeapStart = FreeHeap();
-#endif
-	if (ScreenOpen() != errNone) {
-		ScreenClose();
-		FrmAlert(ScreenAlert);
-		return 0;
-	}
-#ifdef DEBUG
-	DebugCoreCheck();
-#endif
 	front_init(&gFront);
 	PlayerLoad();
 	gFront.sound = AudioOpen();
 	snd_set_hook(Sound);
+#ifndef PAR_CE
 	DropLeftover();
+#endif
 	{
 		UInt8 q = 1;
 		UInt16 size = 1;
@@ -2434,9 +2480,10 @@ UInt32 PilotMain(UInt16 cmd, void *cmdPBP, UInt16 launchFlags)
 	RecordsShow();
 	front_clubhouse(&gFront, LoadSave(&gRound, false) == LS_OK);
 	gFront.screen = SCR_TITLE;
-	FrmGotoForm(MainForm);
-	EventLoop();
-	FrmCloseAllForms();
+}
+
+static void GameStop(void)
+{
 	/* leaving mid-round saves it */
 	if (gPlaying) {
 		SaveRound();
@@ -2445,5 +2492,36 @@ UInt32 PilotMain(UInt16 cmd, void *cmdPBP, UInt16 launchFlags)
 	snd_set_hook(NULL);
 	AudioClose();
 	ScreenClose();
+}
+
+#ifndef PAR_CE
+/* Globals are only safe on a normal launch, so other launch codes do nothing here. */
+UInt32 PilotMain(UInt16 cmd, void *cmdPBP, UInt16 launchFlags)
+{
+	UInt32 rom = 0;
+
+	if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
+	FtrGet(sysFtrCreator, sysFtrNumROMVersion, &rom);
+	if (rom < kMinRomVersion) {
+		FrmAlert(RomIncompatibleAlert);
+		return sysErrRomIncompatible;
+	}
+#ifdef DEBUG
+	gHeapStart = FreeHeap();
+#endif
+	if (ScreenOpen() != errNone) {
+		ScreenClose();
+		FrmAlert(ScreenAlert);
+		return 0;
+	}
+#ifdef DEBUG
+	DebugCoreCheck();
+#endif
+	GameStart();
+	FrmGotoForm(MainForm);
+	EventLoop();
+	FrmCloseAllForms();
+	GameStop();
 	return 0;
 }
+#endif

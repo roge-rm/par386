@@ -1,5 +1,6 @@
 /* Draws every hole of a course for looking at. Run by `make course-render`:
- *   courserender COURSE.pdb ARTDIR OUTDIR [HOLE]
+ *   courserender COURSE.pdb ARTDIR OUTDIR [HOLE [--grey]]
+ * --grey checks the compact mesh and putting curves on a single hole.
  * Per hole: the tee view, the landing area (the aim point, looking at the
  * pin), near the green (40 yd short of the pin) and the hole map, at
  * 160x160 2-bit and 320x320 8-bit, as PGMs of pixel values (tools/refcmp.py
@@ -12,6 +13,7 @@
 #include <string.h>
 #include "render.h"
 #include "pal.h"
+#include "dana.h"
 
 static int fails, checks;
 
@@ -107,6 +109,7 @@ static uint8_t pixel(const Surface *s, int x, int y)
 {
 	const uint8_t *row = s->bits + (size_t)y * s->rowBytes;
 	if (s->depth == 8) return row[x];
+	if (s->depth == 4) return (row[x >> 1] >> (x & 1 ? 0 : 4)) & 15;
 	return (uint8_t)((row[x >> 2] >> (6 - 2 * (x & 3))) & 3);
 }
 
@@ -119,13 +122,95 @@ static void save(const Surface *s, const char *name)
 	snprintf(path, sizeof path, "%s/%s-%d.pgm", outdir, name, s->w);
 	f = fopen(path, "wb");
 	if (!f) { CHECK(!"open pgm"); return; }
-	fprintf(f, "P5\n%d %d\n%d\n", s->w, s->h, s->depth == 8 ? 255 : 3);
+	fprintf(f, "P5\n%d %d\n%d\n", s->w, s->h, (1 << s->depth) - 1);
 	for (y = 0; y < s->h; y++)
 		for (x = 0; x < s->w; x++) fputc(pixel(s, x, y), f);
 	fclose(f);
 }
 
 static angle toward(vec2 from, vec2 to) { return iatan2(to.y - from.y, to.x - from.x); }
+
+static uint32_t ticks;
+static uint32_t tick(void) { return ++ticks; }
+
+/* The grey pole has a white left side and a black right side.
+ * Its top row is white across the flag. */
+static int pole_height(const Surface *s, const RenderView *v)
+{
+	RenderCam cam;
+	vec2 pin = v->hole->pins[v->pin];
+	fixed depth, z = hole_height(v->hole, pin.x, pin.y);
+	int16_t x, base;
+	int y, run = 0, height = 0;
+
+	render_camera(s, v, &cam);
+	if (!render_point(&cam, pin.x, pin.y, z, &x, &base, &depth) ||
+	    abs(x - s->w / 2) > 1) return 0;
+	for (y = 0; y < RENDER_VIEW_H(s); y++) {
+		if (pixel(s, x, y) == 0 && pixel(s, x + 1, y) == (1 << s->depth) - 1)
+			run++;
+		else
+			run = 0;
+		if (abs(y + 1 - base) <= 2 && run > height) height = run;
+	}
+	return height;
+}
+
+/* The Dana scene shares the row stride with the side panels. Compare a
+ * single draw with a draw that pauses at each clock check. */
+static int grey_view(RenderView v, RenderArt *art, int dana, const char *name)
+{
+	Surface s = {0};
+	int pass, y, same = 1, height = 0;
+	uint32_t bytes;
+	size_t size;
+	uint8_t *full, *work;
+	s.scale = 1;
+	s.depth = dana ? 4 : 2;
+	s.w = dana ? DANA_SCENE_W : 160;
+	s.h = 160;
+	s.rowBytes = dana ? DANA_SCREEN_W / 2 : 40;
+	gfx_init(&s);
+	s.fullview = dana;
+	bytes = v.green ? render_green_curves_size(&s, &v) : render_scene_visual_size(&s, &v);
+	CHECK(bytes);
+	if (!bytes) return 0;
+	size = s.rowBytes * s.h;
+	full = malloc(2 * size);
+	work = malloc(bytes);
+	CHECK(full && work);
+	if (full && work) {
+		memset(full, 0x55, size);
+		memset(full + size, 0xaa, size);
+		for (pass = 0; pass < 2; pass++) {
+			int done, steps = 0;
+			RenderClock clock = pass ? tick : NULL;
+			s.bits = full + pass * size + (dana ? DANA_RAIL_W / 2 : 0);
+			done = v.green ? render_green_curves_begin(&s, &v, work) :
+			                 render_scene_visual_begin(&s, &v, art, work, NULL);
+			CHECK(done == 0);
+			while (!done && steps++ < 100000)
+				done = v.green ? render_green_step(work, clock, ticks) :
+				                 render_scene_step(work, clock, ticks);
+			CHECK(done == 1 && (pass ? steps > 1 : steps == 1));
+			if (!v.green) CHECK(art->golfer->mesh_style);
+		}
+		for (y = 0; y < RENDER_VIEW_H(&s); y++) {
+			uint8_t *p = s.bits + y * s.rowBytes, *q = p - size;
+			int x;
+			same &= !memcmp(p, q, s.w * s.depth / 8);
+			for (x = 1; dana && x <= DANA_RAIL_W / 2; x++)
+				same &= p[-x] == 0xaa && p[s.w / 2 + x - 1] == 0xaa &&
+				        q[-x] == 0x55 && q[s.w / 2 + x - 1] == 0x55;
+		}
+		CHECK(same);
+		save(&s, name);
+		if (!v.green) height = pole_height(&s, &v);
+	}
+	free(full);
+	free(work);
+	return height;
+}
 
 int main(int argc, char **argv)
 {
@@ -140,9 +225,10 @@ int main(int argc, char **argv)
 	RenderStats st;
 	int k, i, scale, first = 1, last, yards = 0, par = 0;
 	uint16_t records;
+	int grey = argc == 6 && !strcmp(argv[5], "--grey");
 
-	if (argc != 4 && argc != 5) {
-		printf("usage: courserender COURSE.pdb ARTDIR OUTDIR [HOLE]\n");
+	if (argc != 4 && argc != 5 && !grey) {
+		printf("usage: courserender COURSE.pdb ARTDIR OUTDIR [HOLE [--grey]]\n");
 		return 2;
 	}
 	outdir = argv[3];
@@ -152,7 +238,7 @@ int main(int argc, char **argv)
 	CHECK(crec && course_parse(&c, crec, clen) == HOLE_OK);
 	if (fails) return 1;
 	last = c.hole_count;
-	if (argc == 5) {
+	if (argc >= 5) {
 		char *end;
 		long wanted = strtol(argv[4], &end, 10);
 		if (*end || wanted < 1 || wanted > last) {
@@ -181,6 +267,9 @@ int main(int argc, char **argv)
 		for (scale = 1; scale <= 2; scale++) {
 			mesh_index = course_terrain_record(manifest, manifest_len, c.hole_count, records,
 			                                   (uint16_t)k, scale == 1);
+			if (grey && scale == 1)
+				CHECK(mesh_index != course_terrain_record(manifest, manifest_len, c.hole_count,
+				                                          records, (uint16_t)k, COURSE_TERRAIN_DETAIL));
 			if (!mesh_index) continue;
 			mesh[scale - 1] = pdb_record(pdb, n, mesh_index, &mesh_len);
 			CHECK(mesh[scale - 1] && terrain_mesh_parse(&quality[scale - 1], &h, mesh[scale - 1], mesh_len));
@@ -213,7 +302,39 @@ int main(int argc, char **argv)
 		v.grid = &g;
 		v.pin = 0;
 		v.green = 0;
-		for (i = 0; i < 3; i++) {
+		if (grey) {
+			vec2 pin = h.pins[0];
+			h.terrain_mesh = quality[0];
+			CHECK(h.terrain_mesh.data && h.putting_curves);
+			if (!fails) {
+				if (k == 13 && !strcmp(c.name, "Banksia Heath")) {
+					static const int yd[] = {150, 100, 60, 30};
+					int previous = 0;
+					for (i = 0; i < 4; i++) {
+						char name[32];
+						int height;
+						v.ball = vec2_make(pin.x + (spot[2].x - pin.x) * yd[i] / 40,
+						                   pin.y + (spot[2].y - pin.y) * yd[i] / 40);
+						v.aim = toward(v.ball, pin);
+						snprintf(name, sizeof name, "approach-%d", yd[i]);
+						height = grey_view(v, art, 1, name);
+						printf("%3d yd, %d rows of striped pole\n", yd[i], height);
+						CHECK(height > previous);
+						previous = height;
+					}
+				}
+				v.ball = spot[2];
+				v.aim = toward(v.ball, pin);
+				grey_view(v, art, 0, "approach");
+				grey_view(v, art, 1, "approach");
+				v.ball = vec2_make(pin.x + (spot[2].x - pin.x) / 4, pin.y + (spot[2].y - pin.y) / 4);
+				grey_view(v, art, 1, "near");
+				v.green = 1;
+				v.ball = vec2_make(pin.x + (spot[2].x - pin.x) / 8, pin.y + (spot[2].y - pin.y) / 8);
+				grey_view(v, art, 1, "putt");
+			}
+		}
+		for (i = 0; !grey && i < 3; i++) {
 			char name[64];
 			if (i == 1 && h.par == 3) continue;
 			v.ball = spot[i];
@@ -247,7 +368,7 @@ int main(int argc, char **argv)
 				free(s.bits);
 			}
 		}
-		for (scale = 1; scale <= 2; scale++) {
+		for (scale = 1; !grey && scale <= 2; scale++) {
 			Surface s;
 			RenderMap m;
 			char name[64];
