@@ -7,9 +7,9 @@ Play twelve courses, take turns with up to four players or play against computer
 Enjoy,<br>
 Dan
 
-<p align="center"><img src="doc/images/gameplay.gif" width="320" alt="Par 386 on a Tungsten TX, from the title screen through the tee shot, approach and putts on Puffin Ledge at Carrig Head" /></p>
+<p align="center"><img src="doc/images/gameplay.gif" width="320" alt="A 238-yard drive, wedge approach and 20-foot birdie putt on the first hole at Coral Keys" /></p>
 
-Puffin Ledge at Carrig Head, from the title screen to the cup. The waits are shortened.
+A 20-foot putt for birdie on the first hole at Coral Keys.
 
 [Quick start](#quick-start) · [Devices](#supported-devices) · [Install](#install-the-game) · [Play a round](#play-a-round) · [Games and practice](#games-and-practice) · [Controls](#controls) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
@@ -40,11 +40,13 @@ Frond checks covered the Palm III, IIIx, IIIxe, m125, Tungsten TX, Zire 72, Sony
 
 ### Windows CE and Windows Mobile
 
-Copy `Par386.exe`, `Par386.dat` and one or more course PDBs to the same writable folder. Open `Par386.exe`. The game keeps your round in `Par386.sav` and settings and records in `Par386-*.cfg` there. Keep these files when updating.
+Copy `Par386.exe` and `Par386.dat` to a writable folder. Put one or more course PDBs beside them. The game also looks in a `maps` folder beside `Par386.exe`. If a course is in both places, the copy in `maps` takes precedence.
 
-Use `Par386-hpc-sh3-0.14.0.zip` for the 360LX, `Par386-hpc-arm-0.14.0.zip` for the Jornada 720, 728 or 820 and `Par386-winmobile-arm-0.14.0.zip` for Windows Mobile.
+Open `Par386.exe`. The game keeps your round in `Par386.sav` and settings and records in `Par386-*.cfg` beside the executable. Keep these files when updating.
 
-On the 360LX and Jornadas the map and controls sit beside the course as on the Dana. On a Jornada, open **Map** and use **Near** or **Hole** beside **Card** to zoom. **Aim** shows the distance to your target.
+Use `Par386-hpc-sh3-0.14.1.zip` for the 360LX, `Par386-hpc-arm-0.14.1.zip` for the Jornada 720, 728 or 820 and `Par386-winmobile-arm-0.14.1.zip` for Windows Mobile.
+
+On the 360LX and Jornadas the map and controls sit beside the course as on the Dana. Open **Map** and use **Near** or **Hole** to zoom. **Aim** shows the distance to your target.
 
 ### Palm OS
 
@@ -52,8 +54,8 @@ HotSync one PRC and at least one course PDB from the [latest release](https://gi
 
 | ZIP | Palm OS | App size | Size per course |
 |---|---|---:|---:|
-| `Par386-0.14.0.zip` | 3.1 or newer | 1.5 MB | 0.89 to 1.75 MB |
-| `Par386-small-0.14.0.zip` | 3.0 or newer | 574 KiB | 431 to 905 KiB |
+| `Par386-0.14.1.zip` | 3.1 or newer | 1.5 MB | 0.89 to 1.75 MB |
+| `Par386-small-0.14.1.zip` | 3.0 or newer | 574 KiB | 431 to 905 KiB |
 
 Compact courses work with either app. Install one version of each course. The picker holds up to 12.
 
@@ -183,27 +185,61 @@ On the map, Left and Right move the target in 5° steps. Up opens **Book**. The 
 
 ## Screenshots
 
-| Title | Left-handed portrait layout on the TX | Ball flight |
-|---|---|---|
-| <img src="doc/images/tx-title.png" width="160" alt="The Par 386 title over the Kelp Shore fairway at Carrig Head" /> | <img src="doc/images/tx-tee.png" width="160" alt="The Puffin Ledge tee, with Swing at the left edge and an 11 in the hole-number box" /> | <img src="doc/images/tx-flight.png" width="160" alt="An overhead map with a ball trail and a live carry distance" /> |
+### Palm OS
 
-| Putting at Carrig Head on the TX | Layout setting on the TX | Hole complete |
+| Tungsten TX | Character | Settings |
 |---|---|---|
-| <img src="doc/images/tx-green.png" width="160" alt="The Carrig Head green with slope guides and an aim line toward the cup" /> | <img src="doc/images/tx-layout.png" width="160" alt="The Settings menu with Layout set to Left" /> | <img src="doc/images/tx-result.png" width="160" alt="The result shown after the ball drops into the cup" /> |
+| <img src="doc/images/tx-title.png" width="160" alt="The title screen above the coast at Carrig Head" /> | <img src="doc/images/tx-character.png" width="160" alt="Outfit choices and a golfer preview" /> | <img src="doc/images/tx-layout.png" width="160" alt="3D shot view, hole out and right layout selected" /> |
 
-| Character editor on the TX | Putting on the IIIx |
+Coral Keys in the TX portrait layout.
+
+| Tee | Drive | Green | Birdie |
+|---|---|---|---|
+| <img src="doc/images/tx-tee.png" width="160" alt="A 354-yard shot to the pin with water on the right" /> | <img src="doc/images/tx-flight.png" width="160" alt="Ball in flight above the palms" /> | <img src="doc/images/tx-green.png" width="160" alt="The 20-foot putt and slope grid" /> | <img src="doc/images/tx-result.png" width="160" alt="In the cup in three shots" /> |
+
+| Palm IIIx | Sony CLIÉ TG50 |
 |---|---|
-| <img src="doc/images/tx-character.png" width="200" alt="Character editor with outfit colour controls and a preview of a golfer in a gold shirt" /> | <img src="doc/images/iiix-green.png" width="200" alt="The Carrig Head green with slope guides on a 160 by 160 Palm IIIx screen" /> |
+| <img src="doc/images/iiix-green.png" width="160" alt="A 15-foot putt at Carrig Head on the 160×160 display" /> | <img src="doc/images/tg50-courses.png" width="160" alt="Granite Ridge selected on the last page of courses" /> |
 
-| Saffron Dunes tee on AlphaSmart Dana |
+| AlphaSmart Dana |
 |---|
-| <img src="doc/images/dana-tee.png" width="560" alt="The Saffron Dunes tee with a hole map on the left and shot controls on the right" /> |
+| <img src="doc/images/dana-courses.png" width="560" alt="Course list with a preview of Fern Hollow" /> |
 
-| AlphaSmart Dana course picker |
+| Carrig Head on the Dana |
 |---|
-| <img src="doc/images/dana-courses.png" width="560" alt="The Dana course list beside the Saffron Dunes preview" /> |
+| <img src="doc/images/dana-tee.png" width="560" alt="A 9 iron on the 11th tee with the map and shot controls on either side" /> |
 
-The TX demo and round pictures are from 0.12.0. The character editor, IIIx and Dana pictures are from 0.11.0. All were captured in [Frond](https://github.com/roge-rm/frond).
+### Windows CE and Windows Mobile
+
+| HP 360LX |
+|---|
+| <img src="doc/images/360lx-tee.png" width="640" alt="First Light at Fern Hollow above the Windows CE taskbar" /> |
+
+| Hole map |
+|---|
+| <img src="doc/images/360lx-map.png" width="640" alt="The whole hole with an 87-yard aim point and outlined flag" /> |
+
+| Swing meter |
+|---|
+| <img src="doc/images/360lx-snap.png" width="640" alt="The marker returning to the snap line at 68% power" /> |
+
+| Putting practice |
+|---|
+| <img src="doc/images/360lx-green.png" width="640" alt="Controls on the left with the pace mark for a 24-foot putt" /> |
+
+| HP Jornada 720 |
+|---|
+| <img src="doc/images/720-tee.png" width="640" alt="First tee at Granite Ridge with the map to the left and driver selected" /> |
+
+| HP Jornada 820 |
+|---|
+| <img src="doc/images/820-tee.png" width="640" alt="The first tee at Coral Keys with a 30 mph westerly wind" /> |
+
+| Windows Mobile 5, VGA | Windows Mobile 5, QVGA |
+|---|---|
+| <img src="doc/images/wm5-tee.png" width="210" alt="The opening sand wedge shot at Fern Hollow" /> | <img src="doc/images/wm5-flight.png" width="210" alt="Ball trail and live carry on the overhead map" /> |
+
+The 360LX pictures show 0.14.1. The other screens are from 0.14.0. The Coral Keys demo and stills use the game renderer. The device captures are from [Frond](https://github.com/roge-rm/frond). I brightened the two Jornada captures for this page.
 
 ## Build from source
 

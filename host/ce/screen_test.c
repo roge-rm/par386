@@ -24,7 +24,7 @@ static void layout(int w, int h, int sw, int sh, int scale, int zoom)
 	client = (RECT){w, h};
 	pitch = dw;
 	rows = dh;
-#if defined(ARM) && !defined(WIN32_PLATFORM_PSPC)
+#ifndef WIN32_PLATFORM_PSPC
 	framed = w == 640;
 	if (framed) {
 		pitch = w;
@@ -44,8 +44,16 @@ static void layout(int w, int h, int sw, int sh, int scale, int zoom)
 	assert(!last.x && !last.y && last.w == pitch && last.h == rows);
 	if (framed) {
 		for (y = 0; y < rows; y++) for (x = 0; x < pitch; x++) {
-			if (x < ox || x >= ox + dw || y < oy || y >= oy + dh)
+			if (x < ox || x >= ox + dw || y < oy || y >= oy + dh) {
+#ifdef SH3
+				int i = (rows - y - 1) * pitch + x;
+				int shade = (bitmap[i / 2] >> (4 - (i % 2) * 4)) & 15;
+				assert(shade <= 3);
+				if (!x || x == pitch - 1) assert(shade == 2);
+#else
 				assert(((UInt16 *)bitmap)[(rows - y - 1) * pitch + x] != 0);
+#endif
+			}
 		}
 	}
 	for (y = 0; y < dh; y++) {
@@ -102,8 +110,8 @@ static void terrain(int zoom)
 }
 #endif
 
-#if defined(ARM) && !defined(WIN32_PLATFORM_PSPC)
-static void jornada(void)
+#ifndef WIN32_PLATFORM_PSPC
+static void handheld(void)
 {
 	Surface pane;
 	int x, y, mx = ox, my = oy, scale = gS.scale;
@@ -111,11 +119,11 @@ static void jornada(void)
 	ox = oy = 0;
 	ScreenGame(true);
 	assert(gS.fullview && gS.w == 448 && gS.h == height && gS.scale == scale);
-	assert(gS.lw == 448 / scale && gS.lh == height / scale && gS.rowBytes == 640);
+	assert(gS.lw == 448 / scale && gS.lh == height / scale && gS.rowBytes == 640 * gS.depth / 8);
 	assert(!ScreenKept() && !ScreenSpareHas());
-	assert(ScreenDanaPane(false, &pane) && pane.bits + 96 == gS.bits);
+	assert(ScreenDanaPane(false, &pane) && pane.bits + 96 * gS.depth / 8 == gS.bits);
 	assert(pane.scale == 1 && pane.lh == height && pane.lw == 96);
-	assert(ScreenDanaPane(true, &pane) && pane.bits == gS.bits + 448);
+	assert(ScreenDanaPane(true, &pane) && pane.bits == gS.bits + 448 * gS.depth / 8);
 	assert(pane.scale == 1 && pane.lh == height && pane.lw == 96);
 	ScreenDanaShow(true, height - 4, 4);
 	assert(last.x == 544 && last.w == 96 && last.y == height - 4 && last.h == 4);
@@ -126,6 +134,12 @@ static void jornada(void)
 		else if (x >= 544) assert(tx == x - 448 + gS.lw && ty == y);
 		else assert(tx == 96 + (x - 96) / scale && ty == y / scale);
 	}
+#ifdef SH3
+	memset(gS.bits - DANA_RAIL_W / 2, 0xff, gS.h * gS.rowBytes);
+	ScreenShowAll();
+	assert(last.w == 640 && last.h == height);
+	for (x = 0; x < 320 * height; x++) assert(bitmap[x] == 0x33);
+#else
 	terrain(2);
 	assert(last.w == 640 && last.h == height);
 	if (scale == 2) {
@@ -142,6 +156,7 @@ static void jornada(void)
 		}
 		if (height == 454) assert(distinct > 256);
 	}
+#endif
 	assert(ScreenKeep() && ScreenSpare());
 	ox = mx;
 	oy = my;
@@ -155,7 +170,7 @@ static void jornada(void)
 
 static void wide(void)
 {
-	#if !defined(ARM) || defined(WIN32_PLATFORM_PSPC)
+#ifdef WIN32_PLATFORM_PSPC
 	Surface pane;
 #endif
 	int id;
@@ -169,7 +184,7 @@ static void wide(void)
 		for (y = 0; y < 4; y++) memset(gS.bits + y * gS.rowBytes, id * 17, 2);
 		ScreenShow(&patch);
 		for (y = 0; y < 4; y++) {
-			uint8_t *row = bitmap + (159 - y) * 280;
+			uint8_t *row = bitmap + ((rows - oy - 1 - y) * pitch + ox) / 2;
 			sum += (row[0] >> 4) + (row[0] & 15) + (row[1] >> 4) + (row[1] & 15);
 		}
 		assert(abs(sum * 5 - id * 16) <= 2);
@@ -185,10 +200,10 @@ static void wide(void)
 		assert(!gfx_pic_band(&gS, data, fread(data, 1, sizeof(data), file)));
 		fclose(file);
 	}
-#if defined(ARM) && !defined(WIN32_PLATFORM_PSPC)
-	jornada();
+#ifndef WIN32_PLATFORM_PSPC
+	handheld();
 	layout(640, 214, 560, 160, 1, 2);
-	jornada();
+	handheld();
 #else
 	ScreenGame(true);
 	assert(gS.fullview && gS.w == DANA_SCENE_W);
@@ -239,13 +254,13 @@ int main(void)
 #ifndef SH3
 	layout(640, 454, 480, 320, 2, 2);
 	terrain(2);
-#if defined(ARM) && !defined(WIN32_PLATFORM_PSPC)
-	jornada();
+#ifndef WIN32_PLATFORM_PSPC
+	handheld();
 #endif
 	layout(640, 480, 480, 320, 2, 2);
 	terrain(2);
-#if defined(ARM) && !defined(WIN32_PLATFORM_PSPC)
-	jornada();
+#ifndef WIN32_PLATFORM_PSPC
+	handheld();
 	terrain(2);
 #endif
 	assert(ScreenPicType() == 'Pic8');

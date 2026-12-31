@@ -1,4 +1,4 @@
-/* Portable installation. Keep the art, course files and saves beside the EXE. */
+/* Portable installation. Keep the art and saves beside the EXE. */
 #include "platform.h"
 #include "front.h"
 #include <string.h>
@@ -22,10 +22,14 @@ static DmOpenRef art, writer;
 static WCHAR folder[MAX_PATH];
 static unsigned prefix;
 
-static int path_for(WCHAR *path, const WCHAR *leaf)
+static int path_for(WCHAR *path, const WCHAR *dir, const WCHAR *leaf)
 {
 	unsigned n = prefix;
 	memcpy(path, folder, n * sizeof(WCHAR));
+	while (*dir) {
+		if (n >= MAX_PATH) return 0;
+		path[n++] = *dir++;
+	}
 	do {
 		if (n >= MAX_PATH) return 0;
 		path[n++] = *leaf;
@@ -169,28 +173,18 @@ LocalID DmFindDatabase(int card, const char *name)
 	return NULL;
 }
 
-int storage_init(void)
+static void scan_courses(const WCHAR *dir)
 {
 	WCHAR path[MAX_PATH];
 	WIN32_FIND_DATA item;
 	HANDLE search;
-	prefix = GetModuleFileName(NULL, folder, MAX_PATH);
-	if (prefix >= MAX_PATH) return 0;
-	while (prefix && folder[prefix - 1] != L'\\') prefix--;
-	if (!prefix || prefix + 18 > MAX_PATH) return 0;
-	path_for(save.path, L"Par386.sav");
-	save.present = GetFileAttributes(save.path) != (DWORD)-1;
-	path_for(path, L"Par386.dat");
-	art = directory(path, 1, NULL);
-	if (!art) return 0;
-	courseCount = 0;
-	path_for(path, L"*.pdb");
+	if (courseCount >= FRONT_COURSES || !path_for(path, dir, L"*.pdb")) return;
 	search = FindFirstFile(path, &item);
 	if (search != INVALID_HANDLE_VALUE) {
 		do {
 			LocalID id = courses + courseCount;
 			DmOpenRef db;
-			if (!path_for(id->path, item.cFileName)) continue;
+			if (!path_for(id->path, dir, item.cFileName)) continue;
 			db = directory(id->path, 0, id->name);
 			if (!db) continue;
 			DmCloseDatabase(db);
@@ -199,6 +193,23 @@ int storage_init(void)
 		} while (courseCount < FRONT_COURSES && FindNextFile(search, &item));
 		FindClose(search);
 	}
+}
+
+int storage_init(void)
+{
+	WCHAR path[MAX_PATH];
+	prefix = GetModuleFileName(NULL, folder, MAX_PATH);
+	if (prefix >= MAX_PATH) return 0;
+	while (prefix && folder[prefix - 1] != L'\\') prefix--;
+	if (!prefix || prefix + 18 > MAX_PATH) return 0;
+	path_for(save.path, L"", L"Par386.sav");
+	save.present = GetFileAttributes(save.path) != (DWORD)-1;
+	path_for(path, L"", L"Par386.dat");
+	art = directory(path, 1, NULL);
+	if (!art) return 0;
+	courseCount = 0;
+	scan_courses(L"maps\\");
+	scan_courses(L"");
 	return 1;
 }
 
@@ -330,7 +341,7 @@ static void pref_path(WCHAR *path, UInt16 id)
 {
 	WCHAR leaf[] = L"Par386-0.cfg";
 	leaf[7] += id;
-	path_for(path, leaf);
+	path_for(path, L"", leaf);
 }
 
 Int16 PrefGetAppPreferences(UInt32 creator, UInt16 id, void *data, UInt16 *size, int backup)

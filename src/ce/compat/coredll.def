@@ -32,6 +32,8 @@ EXPORTS
     HeapFree @357 NONAME
     InvalidateRect @458 NONAME
     KillTimer @483 NONAME
+    LoadIconW @492 NONAME
+    LoadImageW @493 NONAME
     MessageBoxW @516 NONAME
     MoveWindow @518 NONAME
     PlaySoundW @557 NONAME
@@ -40,8 +42,10 @@ EXPORTS
     RegisterClassW @620 NONAME
     ReleaseDC @632 NONAME
     SelectObject @655 NONAME
+    SendMessageW @659 NONAME
     SetFilePointer @687 NONAME
     SetForegroundWindow @690 NONAME
     SetTimer @732 NONAME
+    SystemParametersInfoW @754 NONAME
     TranslateMessage @772 NONAME
     WriteFile @813 NONAME

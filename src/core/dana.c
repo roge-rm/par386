@@ -404,8 +404,37 @@ static uint8_t SEC_DANA left_draw(DanaPanels *d, Surface *s, const Play *p, uint
 
 static int16_t SEC_UI meter_x(int16_t pos)
 {
+	#if defined(PAR_CE) && defined(SH3)
+	return (int16_t)(6 + (int32_t)pos * (DANA_RAIL_W - 13) / (MTR_W * 16));
+#else
 	return (int16_t)(4 + (int32_t)pos * (DANA_RAIL_W - 8) / (MTR_W * 16));
+#endif
 }
+
+#if defined(PAR_CE) && defined(SH3)
+/* Leave both ends of the snap and pace marks visible as the cursor passes. */
+static void grey_track(Surface *s, const Play *p, const Rail *rail, int16_t mark, int16_t power)
+{
+	int16_t y = rail->meter, h = rail->row, i;
+	int16_t snap = meter_x(MTR_SNAP * 16);
+	int16_t goal = p->club == CLUB_PT ? meter_x((MTR_SNAP + p->putt_tick) * 16) : snap;
+
+	ui_fill(s, 2, y, RAIL_IN, h, UIC_BLACK);
+	ui_bevel(s, 2, y, RAIL_IN, h, UIC_WHITE, UIC_WHITE);
+	if (power > snap) ui_fill(s, snap, y + 5, power - snap, h - 10, UIC_PAPER_DK);
+	for (i = 1; i <= 4; i++)
+		ui_fill(s, snap + (meter_x(MTR_W * 16) - snap) * i / 4, y + 1, 1, 3, UIC_WHITE);
+	ui_fill(s, goal - 1, y + 1, 3, h - 2, UIC_WHITE);
+	ui_fill(s, goal - 3, y + 1, 7, 2, UIC_WHITE);
+	ui_fill(s, goal - 3, y + h - 3, 7, 2, UIC_WHITE);
+	if (p->state == PS_AIM) return;
+	if (mark < 6) mark = 6;
+	if (mark > 89) mark = 89;
+	ui_fill(s, mark - 3, y + 3, 7, h - 6, UIC_BLACK);
+	ui_fill(s, mark - 2, y + 4, 5, h - 8, UIC_WHITE);
+	ui_fill(s, mark - 1, y + 5, 3, h - 10, UIC_BLACK);
+}
+#endif
 
 static void SEC_UI meter(Surface *s, const Play *p)
 {
@@ -414,6 +443,10 @@ static void SEC_UI meter(Surface *s, const Play *p)
 #endif
 	int16_t snap = meter_x(MTR_SNAP * 16);
 	int16_t mark_x = meter_x(p->mpos), power_x = meter_x(p->state == PS_UP ? p->mpos : p->turn);
+#if defined(PAR_CE) && defined(SH3)
+	if (p->state == PS_AIM) power_x = snap;
+	grey_track(s, p, &r, mark_x, power_x);
+#else
 	int16_t split = mark_x < snap ? snap : mark_x;
 #ifdef PAR_CE
 	int16_t i;
@@ -437,6 +470,7 @@ static void SEC_UI meter(Surface *s, const Play *p)
 			ui_fill(s, pace - 1, METER_Y + BOX_H - 2, 3, 1, UIC_WHITE);
 		} else ui_fill(s, pace, METER_Y + BOX_H - 5, 1, 4, UIC_TEE);
 	}
+#endif
 #ifdef PAR_CE
 	if (p->state == PS_AIM) return;
 	if (BOX_H > 13) {
@@ -450,6 +484,7 @@ static void SEC_UI meter(Surface *s, const Play *p)
 		else well(s, NAV_Y, t, 0);
 	}
 #endif
+#if !defined(PAR_CE) || !defined(SH3)
 	if (s->depth < 8) {
 		/* Keep the marker inside the well at either end of the track. */
 		if (mark_x < 5) mark_x = 5;
@@ -457,6 +492,7 @@ static void SEC_UI meter(Surface *s, const Play *p)
 		ui_fill(s, mark_x - 2, METER_Y + 2, 5, BOX_H - 4, UIC_WHITE);
 		ui_fill(s, mark_x - 1, METER_Y + 3, 3, BOX_H - 6, UIC_BLACK);
 	} else ui_fill(s, mark_x, METER_Y + 2, 1, BOX_H - 4, UIC_WHITE);
+#endif
 }
 
 static int16_t SEC_DANA wrap(Surface *s, int16_t y, const char *t)

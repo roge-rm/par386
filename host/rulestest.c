@@ -599,6 +599,7 @@ static void mode_tests(const Course *c);
 static uint8_t pixel(const Surface *s, int16_t x, int16_t y)
 {
 	const uint8_t *row = s->bits + (uint32_t)y * s->rowBytes;
+	if (s->depth == 4) return (row[x >> 1] >> (4 - 4 * (x & 1))) & 15;
 	return s->depth == 8 ? row[x] : (row[x >> 2] >> (6 - 2 * (x & 3))) & 3;
 }
 
@@ -1359,7 +1360,7 @@ static void card_tests(void)
 }
 
 #ifdef PAR_CE
-static void jornada_map(const Course *c, int h, int left)
+static void handheld_map(const Course *c, int h, int left, int grey)
 {
 	static Play p;
 	DanaPanels d = {0};
@@ -1369,12 +1370,12 @@ static void jornada_map(const Course *c, int h, int left)
 	int nav = compact ? 129 : h - 2 * ((h - 2) / 9) + 4;
 	int shot = left ? DANA_LEFT : DANA_RIGHT, hole = left ? DANA_RIGHT : DANA_LEFT;
 	int i, y;
-	int stride = compact ? 280 : 448;
+	int stride = grey ? (compact ? 280 : 320) : 448;
 	uint8_t *copy = malloc(stride * h);
 	s.w = compact ? 368 : 448;
 	s.rowBytes = stride;
 	s.h = h;
-	s.depth = compact ? 4 : 8;
+	s.depth = grey ? 4 : 8;
 	s.scale = h > 240 ? 2 : 1;
 	s.bits = calloc(s.rowBytes, h);
 	gfx_init(&s);
@@ -1382,7 +1383,7 @@ static void jornada_map(const Course *c, int h, int left)
 	a = s;
 	a.scale = 1;
 	a.w = 96;
-	a.rowBytes = compact ? stride : 96;
+	a.rowBytes = grey ? stride : 96;
 	a.bits = calloc(a.rowBytes, h);
 	gfx_init(&a);
 	b = a;
@@ -1393,6 +1394,13 @@ static void jornada_map(const Course *c, int h, int left)
 	dana_draw(&d, &a, &b, &p);
 	CHECK(dana_tap(&d, &p, shot, 20, nav, 0) == PL_MAP);
 	play_map(&s, &p);
+	if (!compact) {
+		int w = s.scale == 1 ? s.h : s.w, len = s.scale == 1 ? s.w : s.h;
+		CHECK(p.mg.bx >= 0 && p.mg.bx < w && p.mg.by >= 0 && p.mg.by < len);
+		CHECK(p.mg.px >= 0 && p.mg.px < w && p.mg.py >= 0 && p.mg.py < len);
+		if (s.scale == 1 && !strcmp(holes[0].h.name, "First Light"))
+			CHECK(p.mg.ypp < FIX_ONE / 2);
+	}
 	CHECK(p.mg.ypp > 0);
 	memcpy(copy, s.bits, stride * h);
 	play_status(&s, &p, NULL);
@@ -1423,6 +1431,19 @@ static void jornada_map(const Course *c, int h, int left)
 	if (!compact) CHECK(dana_tap(&d, &p, shot, 40, h - 8, 0) == 0);
 	CHECK(dana_tap(&d, &p, shot, 40, nav, 0) == PL_MAP);
 	CHECK(dana_tap(&d, &p, shot, 40, h - 8, 0) == PL_SCENE);
+	if (grey && !compact) {
+		Surface *rail = left ? &a : &b;
+		p.state = PS_DOWN;
+		p.turn = MTR_W * 16;
+		p.mpos = MTR_W * 8;
+		dana_draw(&d, &a, &b, &p);
+		y = d.meter_y + 8;
+		CHECK(pixel(rail, 47, y) == 15 && pixel(rail, 45, y) == 0 && pixel(rail, 49, y) == 0);
+		CHECK(pixel(rail, 40, y) == 5 && pixel(rail, 55, y) == 5);
+		p.mpos = MTR_SNAP * 16;
+		CHECK(dana_draw(&d, &a, &b, &p) & DANA_METER);
+		CHECK(pixel(rail, 14, y) == 15 && pixel(rail, 14, d.meter_y + 2) == 0);
+	}
 	dana_drop(&d);
 	free(copy);
 	free(s.bits);
@@ -3093,10 +3114,11 @@ int main(int argc, char **argv)
 		if (!load_course(argv[2], &c)) return 2;
 		for (i = 0; i < 2; i++) {
 #ifdef SH3
-			jornada_map(&c, 160, i);
+			handheld_map(&c, 160, i, 1);
+			handheld_map(&c, 214, i, 1);
 #endif
-			jornada_map(&c, 214, i);
-			jornada_map(&c, 454, i);
+			handheld_map(&c, 214, i, 0);
+			handheld_map(&c, 454, i, 0);
 		}
 		printf("Jornada map: %d checks, %d failed\n", checks, fails);
 		return fails != 0;

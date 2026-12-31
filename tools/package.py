@@ -8,7 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 from ce_data import entries
 
 
-VERSION = "0.14.0"
+VERSION = "0.14.1"
 COURSES = (
     "Fernhollow", "Auldkirk", "Banksiaheath", "Brackenmere", "Carrighead", "Cascadesprings",
     "Coralkeys", "Crocodilebend", "Falesiagrove", "Saffrondunes", "Sakurabay", "Graniteridge",
@@ -109,8 +109,9 @@ Open Par 386 and choose Courses to start a round.
         files = {"Par386.exe": exe, "Par386.dat": art, **regular}
         archive(out, f"Par386-{target}", files, f"""Par 386 {VERSION} for {system}
 
-Unzip the files on your computer. Copy Par386.exe, Par386.dat and at
-least one course PDB into the same writable folder on your handheld.
+Copy Par386.exe and Par386.dat to a writable folder on your handheld.
+Put at least one course PDB beside Par386.exe or in a maps folder
+next to it. The game checks maps first.
 Open Par386.exe and choose Courses to start a round.
 
 When updating, keep Par386.sav for your round and Par386-*.cfg for

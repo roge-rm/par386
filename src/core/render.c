@@ -2388,10 +2388,20 @@ static void SEC_RENDER map_markers(const R *r, const RenderView *v, RenderMap *o
 	/* the pin: a pole with a flag to its right */
 	x = wide ? r->w - 1 - out->py : out->px;
 	y = wide ? out->px : out->py;
-	for (i = 0; i <= (uint16_t)(5 * sc); i++) dot(r, x, y - (int16_t)i, 1, PAL_BLACK);
-	for (i = 1; i <= (uint16_t)(3 * sc); i++) {
-		int16_t j;
-		for (j = 0; j < 2 * sc; j++) dot(r, x + (int16_t)i, y - 5 * sc + j, 1, PAL_FLAG + 1);
+#if defined(PAR_CE) && defined(SH3)
+	if (wide) {
+		for (i = 0; i < 10; i++) dot(r, x - 1, y - i - 1, 4, PAL_WHITE);
+		dot(r, x, y - 11, 8, PAL_WHITE);
+		for (i = 0; i < 10; i++) dot(r, x, y - i - 1, 2, PAL_BLACK);
+		dot(r, x + 1, y - 10, 5, PAL_BLACK);
+	} else
+#endif
+	{
+		for (i = 0; i <= (uint16_t)(5 * sc); i++) dot(r, x, y - (int16_t)i, 1, PAL_BLACK);
+		for (i = 1; i <= (uint16_t)(3 * sc); i++) {
+			int16_t j;
+			for (j = 0; j < 2 * sc; j++) dot(r, x + (int16_t)i, y - 5 * sc + j, 1, PAL_FLAG + 1);
+		}
 	}
 	/* the ball: white with a black ring */
 	if (!boxed || target) {

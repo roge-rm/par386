@@ -2223,6 +2223,35 @@ static void SEC_UI shot_box(const Play *p, const Surface *s, MapBox *b)
 	if (box_ypp(&a, s) <= box_ypp(b, s) + (box_ypp(b, s) >> 1)) *b = a;
 }
 
+#ifdef PAR_CE
+/* Fit the playing area between the side panels. The terrain also includes
+ * the land around the hole, which can dwarf a short par three. */
+static void hole_box(const Play *p, MapBox *b)
+{
+	const Hole *h = p->rv.hole;
+	const uint8_t *shape = h->shapes;
+	vec2 tee = h->tees[h->tee].pos, pn = pin(p);
+	int i;
+
+	b->x0 = b->x1 = tee.x;
+	b->y0 = b->y1 = tee.y;
+	box_add(b, pn.x, pn.y);
+	box_add(b, p->rv.ball.x, p->rv.ball.y);
+	box_add(b, p->map_focus.x, p->map_focus.y);
+	if (h->putting_curves) {
+		for (i = 0; i < h->shape_count; i++, shape += 2 + 4 * shape[1]) {
+			const SurfaceBounds *r = &h->shape_bounds[i];
+			const fixed cell = FIX_ONE << SURF_CELL_SHIFT;
+			if (*shape == SURF_FAIRWAY || *shape == SURF_GREEN || *shape == SURF_FRINGE) {
+				box_add(b, r->x0 * cell, r->y0 * cell);
+				box_add(b, (r->x1 + 1) * cell, (r->y1 + 1) * cell);
+			}
+		}
+	} else box_add(b, h->aim.x, h->aim.y);
+	box_pad(b);
+}
+#endif
+
 /* Keep the pin in view if it leaves enough room for the lie and nearby hazards. */
 static void SEC_MENU aim_box(const Play *p, const Surface *s, MapBox *b)
 {
@@ -3097,6 +3126,10 @@ void play_map(Surface *s, Play *p)
 		box = &local;
 	}
 #ifdef PAR_CE
+	if (PANEL_MAP(s, p) && !p->map_near) {
+		hole_box(p, &local);
+		box = &local;
+	}
 	if (s->fullview) s->smooth_y1 = 0;
 	if (s->fullview && !WIDE_VIEW(s) && !aiming) {
 		/* Reserve the map's button strip while keeping the rails. */

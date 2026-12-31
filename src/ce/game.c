@@ -16,9 +16,7 @@ static DWORD pen_after, key_after;
 
 static int ready;
 static const WCHAR title[] = L"Par 386";
-#ifdef ARM
 static HICON small_icon;
-#endif
 
 static void Quit(void)
 {
@@ -32,8 +30,8 @@ static void FitWindow(HWND w)
 {
 #ifdef WIN32_PLATFORM_PSPC
 	SHFullScreen(w, SHFS_HIDETASKBAR | SHFS_HIDESIPBUTTON | SHFS_HIDESTARTICON);
-#elif defined(ARM)
-	/* Keep the bottom row of buttons above the Jornada taskbar. */
+#else
+	/* Keep the bottom row of buttons above the taskbar. */
 	RECT area;
 	if (SystemParametersInfo(SPI_GETWORKAREA, 0, &area, 0) &&
 	    ((area.right - area.left >= 320 && area.bottom - area.top >= 320) ||
@@ -41,6 +39,11 @@ static void FitWindow(HWND w)
 		MoveWindow(w, area.left, area.top, area.right - area.left, area.bottom - area.top, TRUE);
 		return;
 	}
+#ifdef SH3
+	/* The 360LX taskbar takes 26 pixels including its border. */
+	MoveWindow(w, 0, 0, 640, 214, TRUE);
+	return;
+#endif
 #endif
 	MoveWindow(w, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), TRUE);
 }
@@ -79,11 +82,9 @@ static LRESULT CALLBACK GameWindow(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 	PAINTSTRUCT paint;
 	Int16 x, y;
 	switch (msg) {
-#ifdef ARM
 	case WM_GETICON:
 		if (wp == ICON_SMALL && small_icon) return (LRESULT)small_icon;
 		break;
-#endif
 	case WM_ACTIVATE:
 		if (LOWORD(wp) != WA_INACTIVE) FitWindow(w);
 		return 0;
@@ -156,6 +157,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR args, int show
 	static WNDCLASS wc;
 	int status = 1;
 	HWND other;
+	DWORD style = WS_VISIBLE;
+#ifndef SH3
+	style |= WS_POPUP;
+#endif
 
 	wc.hInstance = instance;
 	wc.lpfnWndProc = GameWindow;
@@ -166,20 +171,15 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR args, int show
 		SetForegroundWindow(other);
 		return 0;
 	}
-#ifdef ARM
-	/* The 360LX needs ROM-specific ordinals for the icon calls. */
 	wc.hIcon = LoadIcon(instance, MAKEINTRESOURCE(1));
 	small_icon = (HICON)LoadImage(instance, MAKEINTRESOURCE(1), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR);
 	if (!small_icon) small_icon = wc.hIcon;
-#endif
 	if (!RegisterClass(&wc)) return 1;
-	ce_window = CreateWindowEx(0, wc.lpszClassName, title, WS_VISIBLE | WS_POPUP,
+	ce_window = CreateWindowEx(0, wc.lpszClassName, title, style,
 	                           0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN),
 	                           NULL, NULL, instance, NULL);
 	if (!ce_window) return 1;
-#ifdef ARM
 	if (small_icon) SendMessage(ce_window, WM_SETICON, ICON_SMALL, (LPARAM)small_icon);
-#endif
 	SetForegroundWindow(ce_window);
 	FitWindow(ce_window);
 	key_after = pen_after = GetTickCount();

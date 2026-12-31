@@ -13,10 +13,13 @@ static HBITMAP dib;
 static HGDIOBJ previous;
 static UInt8 *pixels;
 static int dib_w, dib_h;
+#ifndef WIN32_PLATFORM_PSPC
+static Surface menu;
+static int wide;
+#endif
 #if defined(ARM) && !defined(WIN32_PLATFORM_PSPC)
 #define HPC_ARM
-static Surface menu;
-static int jornada, indexed;
+static int indexed;
 static UInt16 sky[16][PAL_SKY_N];
 
 /* The 820 maps RGB565 to six levels per channel. Spread the rounding
@@ -122,7 +125,7 @@ static int make_bitmap(void)
 	dc = GetDC(ce_window);
 	if (!dc) return 0;
 #ifdef HPC_ARM
-	indexed = jornada && lcd.scale == 2 && GetDeviceCaps(dc, BITSPIXEL) == 8;
+	indexed = wide && lcd.scale == 2 && GetDeviceCaps(dc, BITSPIXEL) == 8;
 	if (indexed) sky_colours();
 #endif
 	memory = CreateCompatibleDC(dc);
@@ -147,9 +150,9 @@ Int16 ScreenResize(void)
 	client_h = h;
 	enlarge = 0;
 	sc = w >= 320 && h >= 320 ? 2 : 1;
-#ifdef HPC_ARM
-	jornada = w == 640 && h <= 240 * sc;
-	if (jornada && sc == 2) {
+#ifndef WIN32_PLATFORM_PSPC
+	wide = w == 640 && h <= 240 * sc;
+	if (wide && sc == 2) {
 		w = 480;
 		h = 320;
 	} else
@@ -187,12 +190,12 @@ Int16 ScreenResize(void)
 	bytes = h * lcd.rowBytes;
 	dib_w = output(w);
 	dib_h = output(h);
-#ifdef HPC_ARM
+#ifndef WIN32_PLATFORM_PSPC
 	/* Reserve the whole play area once. */
-	if (jornada) {
+	if (wide) {
 		dib_w = client_w;
 		dib_h = client_h & ~1;
-		bytes = dib_w * dib_h;
+		bytes = dib_w * dib_h * lcd.depth / 8;
 	}
 #endif
 	lcd.bits = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, bytes);
@@ -233,11 +236,12 @@ void ScreenGame(Boolean playing)
 {
 	if (!playing) gS.smooth_y1 = 0;
 	if (!!gS.fullview == !!playing) return;
-#ifdef HPC_ARM
-	if (jornada) {
+#ifndef WIN32_PLATFORM_PSPC
+	if (wide) {
 		if (playing) {
 			menu = lcd;
-			lcd.w = lcd.rowBytes = dib_w;
+			lcd.w = dib_w;
+			lcd.rowBytes = (UInt16)(dib_w * lcd.depth / 8);
 			lcd.h = dib_h;
 			gfx_init(&lcd);
 		} else {
@@ -270,20 +274,34 @@ Boolean ScreenDanaPane(Boolean right, Surface *s)
 	return true;
 }
 
-#ifdef HPC_ARM
-/* A brass rule around the artwork on a green surround. */
+#ifndef WIN32_PLATFORM_PSPC
+/* Frame the fixed-size menu artwork. */
 static void surround(void)
 {
+#ifndef SH3
 	const UInt16 *pal = gfx_pal565();
+#endif
 	int x, y;
 	for (y = 0; y < dib_h; y++) {
+#ifdef SH3
+		UInt8 *row = pixels + (dib_h - y - 1) * (dib_w / 2);
+#else
 		UInt16 *row = (UInt16 *)pixels + (dib_h - y - 1) * dib_w;
+#endif
 		int dy = y < top ? top - y : y - (top + lcd.h - 1);
 		for (x = 0; x < dib_w; x++) {
 			int dx = x < left ? left - x : x - (left + lcd.w - 1);
 			int d = dx > dy ? dx : dy;
 			if (d <= 0) x = left + lcd.w - 1;
+#ifdef SH3
+			else {
+				UInt8 shade = d == 3 ? 0 : d < 3 ? 3 : 2;
+				if (x & 1) row[x / 2] |= shade;
+				else row[x / 2] = (UInt8)(shade << 4);
+			}
+#else
 			else row[x] = pal[PAL_UI + (d == 3 ? UIC_BRASS : d < 3 ? UIC_SHADOW : UIC_TITLE)];
+#endif
 		}
 	}
 }
@@ -333,8 +351,9 @@ static void blit(int x, int y, int w, int h)
 	for (row = y; row < y1; row++) {
 		const UInt8 *src = lcd.bits + row * lcd.rowBytes;
 #ifdef SH3
-		UInt8 *dst = pixels + (lcd.h - row - 1) * (lcd.w / 2);
+		UInt8 *dst = pixels + (dib_h - row - 1) * (dib_w / 2);
 		const UInt8 (*pair)[256] = grey_pair[row & 3];
+		if (wide && !gS.fullview) dst += left / 2 - top * (dib_w / 2);
 		for (i = x / 2; i < x1 / 2; i += 2) {
 			dst[i] = pair[0][src[i]];
 			dst[i + 1] = pair[1][src[i + 1]];
@@ -345,7 +364,7 @@ static void blit(int x, int y, int w, int h)
 		static UInt16 expanded[480];
 		int smooth = row > 0 && row + 1 < line.smooth_y1 && line.x0 < line.x1;
 #ifdef HPC_ARM
-		if (jornada && !gS.fullview) dst += left - top * stride;
+		if (wide && !gS.fullview) dst += left - top * stride;
 #endif
 		if (smooth) {
 			/* A zero output stride writes just this row of the bottom-up DIB.
@@ -386,8 +405,8 @@ static void blit(int x, int y, int w, int h)
 	}
 	dc = GetDC(ce_window);
 	if (dc) {
-#ifdef HPC_ARM
-		if (jornada && !gS.fullview) {
+#ifndef WIN32_PLATFORM_PSPC
+		if (wide && !gS.fullview) {
 			if (!x && !y && x1 == lcd.w && y1 == lcd.h) {
 				surround();
 				BitBlt(dc, 0, 0, dib_w, dib_h, memory, 0, 0, SRCCOPY);
