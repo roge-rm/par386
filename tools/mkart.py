@@ -325,6 +325,59 @@ def preview_grey(img, lab):
     return rows
 
 
+def scene_grey(image, logo=None):
+    # Both middle shades are close to white on the Palm.
+    pixels = image.load()
+    plain = logo.load() if logo else None
+    rows = []
+    for y in range(image.height):
+        row = []
+        for x in range(image.width):
+            colour = pixels[x, y]
+            level = lum(colour)
+            if plain and colour != plain[x, y]:
+                shade = WHITE if level > 0.30 else BLACK
+            else:
+                light = min(1, max(0, (level - 0.16) * 1.65))
+                if light >= 0.80:
+                    shade = dither(light, x, y)
+                else:
+                    shade = DARK if light * 20 > BAYER[y % 4][x % 4] + 0.5 else BLACK
+            row.append(shade)
+        rows.append(row)
+    return rows
+
+
+def extended_grey(m, scene):
+    small = scene.resize((scene.width // 2, scene.height // 2), Image.Resampling.BOX)
+    rows = scene_grey(small)
+    x, y = (small.width - 160) // 2, (small.height - 160) // 2
+    menu = [[min(BLACK, v + 1) for v in row] for row in rows]
+    board = menu_grey([row[x:x + 160] for row in rows[y:y + 160]])
+    for i, row in enumerate(board):
+        menu[y + i][x:x + 160] = row
+    title_overlay(m, rows[y // 2:], x)
+    return rows, menu
+
+
+def handheld_art(m, wide, pal, out):
+    """The 360LX and 720 use the two-panel menus. The 820 uses the square board."""
+    rcp = []
+    scene = wide.resize((640, 426), Image.Resampling.BILINEAR).crop((0, 110, 640, 350))
+    splash = scene.copy()
+    splash.paste(title(m, scene.crop((310, 58, 630, 378))).img, (310, 58))
+    coast = wide.crop((0, 0, 480, 150)).resize((640, 240), Image.Resampling.BILINEAR)
+    menu = ImageEnhance.Brightness(coast).enhance(0.46)
+    for pid, image in ((4200, splash), (4210, menu)):
+        write_bands(out, rcp, pid, 8, rows8(to8(image, pal, Image.Dither.NONE)))
+        grey = scene_grey(splash, scene) if image is splash else scene_grey(ImageEnhance.Brightness(coast).enhance(0.75))
+        write_bands(out, rcp, pid, 2, pack_rows(grey, 2))
+    scene = wide.resize((720, 480), Image.Resampling.BILINEAR).crop((40, 0, 680, 480))
+    for pid, image in zip((4220, 4230), full_screen(m, scene)):
+        write_bands(out, rcp, pid, 8, rows8(to8(image, pal, Image.Dither.NONE)))
+    return rcp
+
+
 def main():
     out = Path(sys.argv[1])
     prev = Path(sys.argv[2]) if len(sys.argv) > 2 else None
@@ -352,6 +405,8 @@ def main():
             gi.resize((480, 480), Image.NEAREST).save(prev / f'art-{pid}-160-grey.png')
             q.convert('RGB').save(prev / f'art-{pid}-320.png')
     for (w, h, title_id, menu_id), scene in zip(FULL_SCREENS, (tall, wide)):
+        for pid, g in zip((title_id, menu_id), extended_grey(m, scene)):
+            total += write_bands(out, rcp, pid, 2, pack_rows(g, 2))
         for pid, img in zip((title_id, menu_id), full_screen(m, scene)):
             q = to8(img, pal, Image.Dither.NONE)
             total += write_bands(out, rcp, pid, 8, rows8(q))
@@ -379,6 +434,7 @@ def main():
             gi.resize((small.width * 4, small.height * 4), Image.NEAREST).save(prev / f'preview-{sc}-160-grey.png')
             q.convert('RGB').resize((img.width * 2, img.height * 2), Image.NEAREST).save(prev / f'preview-{sc}-320.png')
     (out / 'art.rcp').write_text('\n'.join(rcp) + '\n')
+    (out / 'ce-art.rcp').write_text('\n'.join(rcp + handheld_art(m, wide, pal, out)) + '\n')
     print(f'art: {total} bytes in {len(rcp) - 2} bands, palette 768')
 
 

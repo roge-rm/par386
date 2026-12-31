@@ -66,6 +66,8 @@ enum { HEARD_LAND = 1, HEARD_LIP = 2 };
 #define CARD_X    (s->lw - 2 - CARD_W)
 #define MAP_CARD_X (ROSE_X - 1 - CARD_W)
 #define MAP_BACK_X (MAP_CARD_X - 1 - CARD_W)
+#define MENU_X     (s->lw - 2 - CARD_W)
+#define MENU_Y     (STRIP_Y - ROW_H - 2)
 #define BOOK_X     2
 #define BOOK_W     BOX_W(4)
 #define ZOOM_W     BOX_W(4)
@@ -519,8 +521,9 @@ static int SEC_UI after_done(Play *p)
 }
 
 /* The scorecard's button i. */
-static int SEC_UI card_button(Play *p, uint8_t i)
+static int SEC_BALL card_button(Play *p, uint8_t i)
 {
+	if (p->card == CARD_HOLE && i == (p->board || p->round->holes > 9 ? 2 : 1)) return PL_BACK;
 	if (p->card == CARD_STATS) {
 		if (i == 1) p->stat_player = (uint8_t)((p->stat_player + 1) % p->round->players);
 		else {
@@ -897,6 +900,7 @@ static int SEC_BALL map_tap(Play *p, int16_t x, int16_t y, uint32_t now)
 		if (COMPACT_MAP(s) && p->state == PS_AIM && !p->cpu && y >= STRIP_Y)
 			return on_box(x, y, BOOK_X, ROW_B, ZOOM_W) ? map_zoom(p) : 0;
 #endif
+		if (!s->fullview && p->state == PS_AIM && on_box(x, y, MENU_X, MENU_Y, CARD_W)) return PL_BACK;
 		if (p->state == PS_AIM && on_box(x, y, ZOOM_X, ZOOM_Y, ZOOM_W)) return map_zoom(p);
 		if (y >= ROW_B && y < ROW_B + ROW_H) {
 			if (x >= BOOK_X && x < BOOK_X + BOOK_W && p->state == PS_AIM) return open_book(p);
@@ -2868,6 +2872,7 @@ void play_status(Surface *s, const Play *p, const char *info)
 			readout(s, ZOOM_X + ZOOM_W + 1, ROW_B, MAP_BACK_X - ZOOM_X - ZOOM_W - 2,
 			        p->rv.hole->name, -1, UIC_PAPER);
 		} else readout(s, SHAPE_X, ROW_A, ROSE_X - SHAPE_X - 1, t, -1, UIC_TEXT_HI);
+		if (!s->fullview) button(s, MENU_X, MENU_Y, CARD_W, "Menu");
 		button(s, BOOK_X, ROW_B, BOOK_W, "Book");
 		button(s, ZOOM_X, ZOOM_Y, ZOOM_W, p->map_near ? "Hole" : "Near");
 		button(s, MAP_BACK_X, ROW_B, CARD_W, "Back");

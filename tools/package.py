@@ -8,7 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 from ce_data import entries
 
 
-VERSION = "0.14.1"
+VERSION = "0.14.2"
 COURSES = (
     "Fernhollow", "Auldkirk", "Banksiaheath", "Brackenmere", "Carrighead", "Cascadesprings",
     "Coralkeys", "Crocodilebend", "Falesiagrove", "Saffrondunes", "Sakurabay", "Graniteridge",

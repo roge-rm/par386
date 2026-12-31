@@ -13,7 +13,7 @@ Par 386 is a golf game for Palm OS, Windows CE and Windows Mobile in the style o
 3. Pick a course under **Courses**. Choose **Play a round**.
 4. Choose a game and your players. Tap **Tee off**.
 
-The game saves when you leave. Choose **Continue round** to carry on.
+Tap **Map**, then **Menu** to save your round and go back to the clubhouse. Choose **Continue round** to carry on.
 
 ## Supported devices
 
@@ -84,11 +84,11 @@ Coral Keys in the TX portrait layout.
 
 | Swing meter |
 |---|
-| <img src="doc/images/360lx-snap.png" width="640" alt="The marker returning to the snap line at 68% power" /> |
+| <img src="doc/images/360lx-snap.png" width="640" alt="The marker returning to the snap line at 41% power" /> |
 
 | Putting practice |
 |---|
-| <img src="doc/images/360lx-green.png" width="640" alt="Controls on the left with the pace mark for a 24-foot putt" /> |
+| <img src="doc/images/360lx-green.png" width="640" alt="Controls on the left with the pace mark for a 33-foot putt" /> |
 
 | HP Jornada 720 |
 |---|
@@ -102,7 +102,7 @@ Coral Keys in the TX portrait layout.
 |---|---|
 | <img src="doc/images/wm5-tee.png" width="210" alt="The opening sand wedge shot at Fern Hollow" /> | <img src="doc/images/wm5-flight.png" width="210" alt="Ball trail and live carry on the overhead map" /> |
 
-The 360LX pictures show 0.14.1. The other screens are from 0.14.0. The Coral Keys demo and stills use the game renderer. The device screenshots are from Frond. I brightened the two Jornada captures for this page.
+The 360LX pictures show 0.14.2. The other screens are from 0.14.0. The Coral Keys demo and stills use the game renderer. The device screenshots are from Frond. I brightened the two Jornada captures for this page.
 
 ## Build from source
 

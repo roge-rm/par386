@@ -13,6 +13,7 @@ typedef struct {
 extern RECT client;
 extern uint8_t *bitmap;
 void copy_rect(int x, int y, int w, int h, int sx, int sy);
+#define InvalidateRect(w,r,b) ((void)0)
 #define GetClientRect(w,r) (*(r) = client, 1)
 #define BI_RGB 0
 #define BI_BITFIELDS 3

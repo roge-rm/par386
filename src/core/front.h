@@ -18,6 +18,10 @@
 #define PIC_WIDE_MENU  4030
 #define PIC_DANA_TITLE 4100
 #define PIC_DANA_MENU  4110
+#define PIC_HPC_TITLE 4200
+#define PIC_HPC_MENU 4210
+#define PIC_820_TITLE 4220
+#define PIC_820_MENU 4230
 #define PIC_EXTEND_PX 80     /* from the artwork's edge to the centred square */
 /* Course previews, one picture per scenery number: PIC_PREVIEW + 10 * scenery
  * (tools/mkpreview.py), shown on the courses screen in the box below. */

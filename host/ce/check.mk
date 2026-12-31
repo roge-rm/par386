@@ -2,7 +2,7 @@
 .PHONY: ce-screen-test
 ce-screen-test: $(ART)/art.rcp
 	mkdir -p build/ce
-	for flag in -DSH3 -DARM; do \
+	for flag in -DSH3 -DARM "-DARM -DWIN32_PLATFORM_PSPC=300"; do \
 		$(HOSTCC) -Wno-multichar -Wno-unused-parameter -DPAR_CE $$flag -Ihost/ce -Isrc/ce -Isrc/palm \
 			host/ce/screen_test.c src/ce/screen.c src/core/gfx.c src/core/to16.c \
 			-o build/ce/screen-test && build/ce/screen-test || exit 1; \

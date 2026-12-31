@@ -8,12 +8,12 @@
 RECT client;
 uint8_t *bitmap;
 static URect last;
-static int ox, oy, pitch, rows, framed;
+static int ox, oy, pitch, rows;
 
 void copy_rect(int x, int y, int w, int h, int sx, int sy)
 {
-	assert(x == (framed ? 0 : ox) + sx && y == (framed ? 0 : oy) + sy);
-	assert(x + w <= client.right && y + h <= client.bottom);
+	assert(x == ox + sx && y == oy + sy);
+	assert(x + w <= client.right - (ox < 0 ? ox : 0) && y + h <= client.bottom - (oy < 0 ? oy : 0));
 	last = (URect){sx, sy, w, h};
 }
 
@@ -24,13 +24,6 @@ static void layout(int w, int h, int sw, int sh, int scale, int zoom)
 	client = (RECT){w, h};
 	pitch = dw;
 	rows = dh;
-#ifndef WIN32_PLATFORM_PSPC
-	framed = w == 640;
-	if (framed) {
-		pitch = w;
-		rows = h & ~1;
-	}
-#endif
 	ox = (w - dw) / 2;
 	oy = (h - dh) / 2;
 	assert(ScreenResize() == SCREEN_NEW);
@@ -42,25 +35,10 @@ static void layout(int w, int h, int sw, int sh, int scale, int zoom)
 			gS.bits[y * gS.rowBytes + x] = (uint8_t)(x + y);
 	ScreenShowAll();
 	assert(!last.x && !last.y && last.w == pitch && last.h == rows);
-	if (framed) {
-		for (y = 0; y < rows; y++) for (x = 0; x < pitch; x++) {
-			if (x < ox || x >= ox + dw || y < oy || y >= oy + dh) {
-#ifdef SH3
-				int i = (rows - y - 1) * pitch + x;
-				int shade = (bitmap[i / 2] >> (4 - (i % 2) * 4)) & 15;
-				assert(shade <= 3);
-				if (!x || x == pitch - 1) assert(shade == 2);
-#else
-				assert(((UInt16 *)bitmap)[(rows - y - 1) * pitch + x] != 0);
-#endif
-			}
-		}
-	}
 	for (y = 0; y < dh; y++) {
 		for (x = 0; x < dw; x++) {
 			int sx = x * 2 / zoom, sy = y * 2 / zoom, i = (rows - 1 - y) * pitch + x;
 			Int16 tx = ox + x, ty = oy + y;
-			if (framed) i += ox - oy * pitch;
 			assert(ScreenPoint(&tx, &ty) && tx == sx / scale && ty == sy / scale);
 #ifdef SH3
 			{
@@ -79,7 +57,7 @@ static void layout(int w, int h, int sw, int sh, int scale, int zoom)
 	assert(ScreenKeep() && ScreenSpare());
 	gfx_fill(&gS, sw - 1, sh - 1, 1, 1, UIC_BLACK);
 	ScreenShow(&corner);
-	assert(last.x + last.w == dw + (framed ? ox : 0) && last.y + last.h == dh + (framed ? oy : 0) && last.w <= 4 && last.h <= 3);
+	assert(last.x + last.w == dw && last.y + last.h == dh && last.w <= 4 && last.h <= 3);
 	ScreenRestore(&corner);
 }
 
@@ -87,7 +65,7 @@ static void layout(int w, int h, int sw, int sh, int scale, int zoom)
 static void terrain(int zoom)
 {
 	int y, width = pitch, height = rows;
-	int offset = gS.fullview ? DANA_RAIL_W : framed ? ox - oy * pitch : 0;
+	int offset = gS.fullview ? DANA_RAIL_W : 0;
 	int bytes = width * height * 2;
 	UInt16 *copy = malloc(bytes);
 	URect mark = {40, 20, 1, 1};
@@ -138,7 +116,7 @@ static void handheld(void)
 	memset(gS.bits - DANA_RAIL_W / 2, 0xff, gS.h * gS.rowBytes);
 	ScreenShowAll();
 	assert(last.w == 640 && last.h == height);
-	for (x = 0; x < 320 * height; x++) assert(bitmap[x] == 0x33);
+	for (x = 320 * (rows - height); x < 320 * rows; x++) assert(bitmap[x] == 0x33);
 #else
 	terrain(2);
 	assert(last.w == 640 && last.h == height);
@@ -164,7 +142,7 @@ static void handheld(void)
 	assert(!gS.fullview && gS.w == mw && gS.h == mh && gS.scale == scale);
 	assert(!ScreenKept() && !ScreenSpareHas());
 	ScreenShowAll();
-	assert(last.w == 640 && last.h == height);
+	assert(last.w == 640 && last.h == mh);
 }
 #endif
 
@@ -174,8 +152,12 @@ static void wide(void)
 	Surface pane;
 #endif
 	int id;
+#ifdef WIN32_PLATFORM_PSPC
 	layout(640, 240, 560, 160, 1, 2);
-	assert(ScreenPicType() == 'Pic2');
+#else
+	layout(640, 240, 640, 240, 1, 2);
+#endif
+	assert(ScreenPicType() == (gS.depth == 4 || gS.w == 560 ? 'Pic2' : 'Pic8'));
 #ifdef SH3
 	/* Every 4x4 patch should average within half a dot of its target. */
 	for (id = 0; id < 16; id++) {
@@ -190,19 +172,24 @@ static void wide(void)
 		assert(abs(sum * 5 - id * 16) <= 2);
 	}
 #endif
-	for (id = PIC_DANA_TITLE; id <= PIC_DANA_MENU; id += 10) {
-		char path[64];
-		uint8_t data[65536];
-		FILE *file;
-		sprintf(path, "build/art/Pic2-%d.bin", id);
-		file = fopen(path, "rb");
-		assert(file);
-		assert(!gfx_pic_band(&gS, data, fread(data, 1, sizeof(data), file)));
-		fclose(file);
+	for (id = 0; id < 2; id++) {
+		int base = (gS.w == 560 ? PIC_DANA_TITLE : PIC_HPC_TITLE) + 10 * id;
+		int band, depth = ScreenPicType() == 'Pic2' ? 2 : 8;
+		for (band = 0; band < gS.h; band += depth == 2 ? 160 : 64) {
+			char path[64];
+			uint8_t data[65536];
+			FILE *file;
+			sprintf(path, "build/art/Pic%d-%d.bin", depth, base++);
+			file = fopen(path, "rb");
+			assert(file);
+			assert(!gfx_pic_band(&gS, data, fread(data, 1, sizeof(data), file)));
+			fclose(file);
+		}
+		ScreenShowAll();
 	}
 #ifndef WIN32_PLATFORM_PSPC
 	handheld();
-	layout(640, 214, 560, 160, 1, 2);
+	layout(640, 214, 640, 240, 1, 2);
 	handheld();
 #else
 	ScreenGame(true);
@@ -248,16 +235,46 @@ static void preview(void)
 }
 #endif
 
+#ifdef WIN32_PLATFORM_PSPC
+static void mobile(int landscape, int sc)
+{
+	Int16 x, y;
+	layout((landscape ? 320 : 240) * sc, (landscape ? 240 : 320) * sc,
+	       (landscape ? 224 : 160) * sc, (landscape ? 160 : 224) * sc, sc, 3);
+	assert(ox <= 0 && oy <= 0 && pitch + ox >= client.right && rows + oy >= client.bottom);
+	if (sc == 1) preview();
+	ScreenGame(true);
+	ox = landscape ? 4 * sc : 0;
+	oy = landscape || sc == 2 ? 0 : 1;
+	assert(!ScreenKept() && !ScreenSpareHas());
+	assert(gS.w == (landscape ? 208 : 160) * sc && gS.h == (landscape ? 160 * sc : sc == 1 ? 212 : 426));
+	terrain(3);
+	ScreenGame(false);
+	ox = landscape ? -8 * sc : 0;
+	oy = landscape ? 0 : -8 * sc;
+	ScreenShowAll();
+	x = client.right / 2;
+	y = client.bottom / 2;
+	assert(ScreenPoint(&x, &y));
+	assert(x == gS.lw / 2 && y == gS.lh / 2);
+}
+#endif
+
 int main(void)
 {
 	wide();
-#ifndef SH3
-	layout(640, 454, 480, 320, 2, 2);
+#ifdef WIN32_PLATFORM_PSPC
+	mobile(0, 1);
+	mobile(1, 1);
+	mobile(0, 2);
+	mobile(1, 2);
+#elif !defined(SH3)
+	layout(640, 454, 640, 480, 2, 2);
 	terrain(2);
 #ifndef WIN32_PLATFORM_PSPC
 	handheld();
 #endif
-	layout(640, 480, 480, 320, 2, 2);
+	layout(640, 480, 640, 480, 2, 2);
 	terrain(2);
 #ifndef WIN32_PLATFORM_PSPC
 	handheld();

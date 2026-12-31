@@ -365,7 +365,7 @@ static int SEC_UI pic_band(Surface *s, const uint8_t *d, uint32_t len, uint8_t c
 	uint16_t y0, rows, rb, col = 0, row = 0, ob;
 	int16_t left = 0, width = 0;
 	uint32_t i = 8;
-	uint8_t *p, conv, bd, dbl, buf[480];
+	uint8_t *p, conv, bd, dbl, half = crop && s->scale == 1, buf[480];
 
 	if (len < 8) return -1;
 	y0 = (uint16_t)((d[0] << 8) | d[1]);
@@ -380,15 +380,21 @@ static int SEC_UI pic_band(Surface *s, const uint8_t *d, uint32_t len, uint8_t c
 	       (bd == 8 && s->scale == 1 && !crop && rb > (uint16_t)(s->w - s->ox));
 	if (conv && !(bd == 2 && s->depth != 16) && !(bd == 8 && s->depth == 8 && s->scale == 1 && rb <= 320))
 		return -1;
-	if (crop) {
+	if (crop && bd == 2) {
+		/* The centred grey artwork starts on a packed byte boundary. */
+		if (!rb || rb > 60 || s->ox > 0 || (s->ox & (4 * s->scale - 1))) return -1;
+		left = -s->ox >> (2 + dbl);
+		if (left >= rb) return 0;
+		conv = 1;
+	} else if (crop) {
 		int16_t right = s->w - s->ox;
-		int32_t top = (int32_t)y0 + s->oy, bottom = top + rows;
+		int32_t top = (y0 >> half) + (int32_t)s->oy, bottom = top + ((rows + half) >> half);
 		if (bd != 8 || s->depth != 8 || conv || !rb || rb > sizeof(buf)) return -1;
 		left = s->ox < 0 ? -s->ox : 0;
-		if (right > (int16_t)rb) right = (int16_t)rb;
+		if (right > (int16_t)(rb >> half)) right = (int16_t)(rb >> half);
 		width = right - left;
 		if (width <= 0 || top >= s->h || bottom <= 0) return 0;
-		if (!left && width == (int16_t)rb && top >= 0 && bottom <= s->h) crop = 0;
+		if (!half && !left && width == (int16_t)rb && top >= 0 && bottom <= s->h) crop = 0;
 	} else if (bd == 8 && conv) {
 		y0 >>= 1;
 		if (y0 + ((rows + 1) >> 1) + s->oy > s->h) return -1;
@@ -425,12 +431,21 @@ static int SEC_UI pic_band(Surface *s, const uint8_t *d, uint32_t len, uint8_t c
 			}
 			if (col == rb) {
 				col = 0;
-				if (crop) {
-					int32_t y = (int32_t)y0 + row + s->oy;
+				if (crop && bd == 2) {
+					int32_t y = ((int32_t)y0 + row) * s->scale + s->oy;
 					if (y >= 0 && y < s->h) {
+						int16_t ox = s->ox;
+						s->ox = 0;
+						pic_row(s, (int16_t)y, buf + left, rb - left, bd);
+						s->ox = ox;
+					}
+				} else if (crop) {
+					int32_t source = (int32_t)y0 + row;
+					int32_t y = (source >> half) + s->oy;
+					if (!(source & half) && y >= 0 && y < s->h) {
 						int16_t x;
 						q = rowp(s, (int16_t)y) + (s->ox + left);
-						for (x = 0; x < width; x++) q[x] = buf[left + x];
+						for (x = 0; x < width; x++) q[x] = buf[(left + x) << half];
 					}
 				} else if (!conv) p += s->rowBytes;
 				else if (bd == 2) pic_row(s, (int16_t)(((y0 + row) << dbl) + s->oy), buf, rb, bd);
@@ -447,7 +462,7 @@ int gfx_pic_band(Surface *s, const uint8_t *d, uint32_t len)
 	return pic_band(s, d, len, 0);
 }
 
-int gfx_pic_band_crop8(Surface *s, const uint8_t *d, uint32_t len)
+int gfx_pic_band_crop(Surface *s, const uint8_t *d, uint32_t len)
 {
 	return pic_band(s, d, len, 1);
 }

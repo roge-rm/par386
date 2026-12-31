@@ -219,7 +219,10 @@ static void SEC_DANA left_labels(Surface *s, const Play *p)
 #endif
 	well(s, WIND_Y, t, 0);
 	ui_fill(s, 2, BOOK_Y, RAIL_IN, BOX_H, UIC_PAPER);
-	if (can_book(p->state, p->view, p->cpu)) well(s, BOOK_Y, "Book", 1);
+	if (can_book(p->state, p->view, p->cpu)) {
+		box(s, 2, BOOK_Y, 44, "Book", 1);
+		box(s, 50, BOOK_Y, 44, "Menu", 1);
+	}
 }
 
 static vec2 SEC_DANA map_target(const Play *p, uint16_t carry)
@@ -775,6 +778,8 @@ int dana_tap(const DanaPanels *d, Play *p, uint8_t pane, int16_t x, int16_t y, u
 	if (p->left_layout) pane ^= DANA_LEFT | DANA_RIGHT;
 	if (pane == DANA_LEFT && can_book(p->state, p->view, p->cpu)) {
 		if (ON_ROW(BOOK_Y)) {
+			if (x >= 50) return PL_BACK;
+			if (x >= 46) return 0;
 			if (p->view == PLAY_SCENE) play_key(p, KEY_MAP, now);
 			return play_key(p, KEY_UP, now);
 		}

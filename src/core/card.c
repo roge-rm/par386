@@ -47,10 +47,10 @@ static const char *SEC_CARD buttons(const Round *r, uint8_t mode, uint8_t page)
 		if (r->holes > 18) return "OK|Next 9|Board";
 		return page ? "OK|Front 9|Board" : "OK|Back 9|Board";
 	}
-	if (r->holes <= 9) return mode == CARD_FINAL ? "Done|Stats" : mode == CARD_HOLE ? "Next hole" : "OK";
-	if (r->holes > 18) return mode == CARD_FINAL ? "Done|Next 9|Stats" : mode == CARD_HOLE ? "Next hole|Next 9" : "OK|Next 9";
+	if (r->holes <= 9) return mode == CARD_FINAL ? "Done|Stats" : mode == CARD_HOLE ? "Next hole|Menu" : "OK";
+	if (r->holes > 18) return mode == CARD_FINAL ? "Done|Next 9|Stats" : mode == CARD_HOLE ? "Next|Next 9|Menu" : "OK|Next 9";
 	if (mode == CARD_FINAL) return page ? "Done|Front|Stats" : "Done|Back 9|Stats";
-	if (mode == CARD_HOLE) return page ? "Next hole|Front 9" : "Next hole|Back 9";
+	if (mode == CARD_HOLE) return page ? "Next|Front 9|Menu" : "Next|Back 9|Menu";
 	return page ? "OK|Front 9" : "OK|Back 9";
 }
 
@@ -348,8 +348,7 @@ void card_draw(Surface *s, const Round *r, uint8_t mode, uint8_t page, uint8_t s
 uint8_t board_buttons(const Round *r, uint8_t mode)
 {
 	(void)r;
-	(void)mode;
-	return 2;
+	return mode == CARD_HOLE ? 3 : 2;
 }
 
 void board_layout(UiDialog *d, const Round *r, uint8_t mode, uint8_t lines)
@@ -373,7 +372,7 @@ void board_layout(UiDialog *d, const Round *r, uint8_t mode, uint8_t lines)
 	d->title = rec_event_name(r->course);
 	d->text = title;
 	d->buttons = mode == CARD_FINAL ? (r->tour_stage == TOUR_BREAK ? "Round 2|Card" : "Done|Card") :
-		mode == CARD_HOLE ? "Next hole|Card" : "OK|Card";
+		mode == CARD_HOLE ? "Next|Card|Menu" : "OK|Card";
 	d->count = ui_parts(d->buttons, '|');
 	d->sel = 0;
 	for (i = 0; i < d->count; i++) {
@@ -487,7 +486,7 @@ static void SEC_CARD wide_layout(UiDialog *d, const Round *r, uint8_t mode, uint
 			d->text = "";
 		} else if (card_wide_both(r, mode)) {
 			d->buttons = mode == CARD_FINAL ? (r->tour_stage == TOUR_BREAK ? "Round 2|Stats" : "Done|Stats") :
-			             mode == CARD_HOLE ? "Next hole" : r->mode == MODE_TOURN ? "OK|Board" : "OK";
+			             mode == CARD_HOLE ? "Next hole|Menu" : r->mode == MODE_TOURN ? "OK|Board" : "OK";
 		} else if (mode != CARD_STATS) d->buttons = buttons(r, mode, page);
 	}
 	d->box.y = (int16_t)((160 - d->box.h) / 2);

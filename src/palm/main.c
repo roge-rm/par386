@@ -153,7 +153,7 @@ static void FrontOrigin(Int16 *x, Int16 *y)
 
 static Boolean DanaFront(void)
 {
-	return gS.scale == 1 && gS.w == DANA_SCREEN_W && gS.h == 160;
+	return gS.scale == 1 && gS.w >= DANA_SCREEN_W;
 }
 
 static UInt8 gShownNameKey, gShownNameLower;
@@ -2252,7 +2252,7 @@ static void Tap(Int16 x, Int16 y)
 	if (gPlaying) {
 		PlayInput(true, x, y, 0);
 	} else if (DanaFront()) {
-		Act(front_dana_tap(&gFront, x, y));
+		Act(front_dana_tap(&gFront, x - (gS.w - DANA_SCREEN_W) / 2, y - (gS.h - 160) / 2));
 	} else {
 		Int16 ox, oy;
 		FrontOrigin(&ox, &oy);

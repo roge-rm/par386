@@ -623,6 +623,7 @@ static void map_aim_tests(const Course *c, Surface *s)
 	p.wind_mph = 13;
 	CHECK(play_key(&p, KEY_MAP, 0) == PL_MAP);
 	play_map(s, &p);
+	CHECK(play_tap(&p, 140, 125, 0) == PL_BACK);
 	p.wind_dir = 0x4000;
 	aim = p.aim;
 	p.aim = 0;
@@ -1179,8 +1180,11 @@ static void round_tests(const char *pdb)
 				gfx_fill(&s, 0, 0, 160, 160, UIC_BAR);
 				play_card(&s, &p);
 				save(&s, "card-hole1");
-				/* the card doesn't let go with other keys */
-				CHECK(play_key(&p, KEY_LEFT, t) == 0 && play_key(&p, KEY_OTHER, t) == 0);
+				/* Move to Menu and back to Next hole. */
+				CHECK(play_key(&p, KEY_LEFT, t) == PL_CARD && p.csel == 1);
+				CHECK(play_key(&p, KEY_OTHER, t) == 0);
+				CHECK(play_key(&p, KEY_SELECT, t) == PL_BACK);
+				CHECK(play_key(&p, KEY_RIGHT, t) == PL_CARD && p.csel == 0);
 			}
 			/* the honour: the lower score on the hole just played, a tie keeping the order */
 			{
@@ -1311,7 +1315,7 @@ static void card_tests(void)
 					rules_init(&r, "x", pl, n, pars, 1);
 					card_layout(&d, &r, mode, page);
 					CHECK(d.box.x >= 0 && d.box.y >= 0 && d.box.x + d.box.w <= 160 && d.box.y + d.box.h <= 160);
-					CHECK(d.count == (n > 9 ? 2 : 1) + (mode == CARD_FINAL));
+					CHECK(d.count == (n > 9 ? 2 : 1) + (mode == CARD_FINAL || mode == CARD_HOLE));
 					CHECK(card_hit(&r, mode, page, d.box.x + 4, d.box.y + 20) == -1);
 					for (i = 0; i < d.count; i++) {
 						CHECK(d.btn[i].x >= d.box.x && d.btn[i].x + d.btn[i].w <= d.box.x + d.box.w);
@@ -1347,6 +1351,9 @@ static void card_tests(void)
 		/* part way, one player */
 		round18(&r, 11);
 		r.players = 1;
+		p.card = CARD_HOLE;
+		card_layout(&d, &r, p.card, 0);
+		CHECK(play_tap(&p, d.btn[2].x + 2, d.btn[2].y + 2, 0) == PL_BACK);
 		p.card = CARD_VIEW;
 		p.page = 1;
 		p.csel = 0;
@@ -1392,8 +1399,10 @@ static void handheld_map(const Course *c, int h, int left, int grey)
 	play_start(&p, &holes[0].h, &holes[0].g, &r);
 	p.left_layout = left;
 	dana_draw(&d, &a, &b, &p);
+	CHECK(dana_tap(&d, &p, hole, 70, h - 8, 0) == PL_BACK);
 	CHECK(dana_tap(&d, &p, shot, 20, nav, 0) == PL_MAP);
 	play_map(&s, &p);
+	CHECK(dana_tap(&d, &p, hole, 70, h - 8, 0) == PL_BACK);
 	if (!compact) {
 		int w = s.scale == 1 ? s.h : s.w, len = s.scale == 1 ? s.w : s.h;
 		CHECK(p.mg.bx >= 0 && p.mg.bx < w && p.mg.by >= 0 && p.mg.by < len);
@@ -1495,6 +1504,9 @@ static void dana_card_tests(void)
 	p.view = PLAY_CARD;
 	CHECK(play_tap(&p, 184, 148, 0) == PL_MAP && p.view == PLAY_MAP);
 	p.view = PLAY_CARD;
+	p.card = CARD_HOLE;
+	CHECK(play_tap(&p, 220, 148, 0) == PL_BACK);
+	CHECK(play_tap(&p, 155, 148, 0) == PL_NEXT);
 	p.card = CARD_FINAL;
 	CHECK(play_key(&p, KEY_RIGHT, 0) == PL_CARD && p.csel == 2);
 	CHECK(play_key(&p, KEY_SELECT, 0) == PL_CARD && p.card == CARD_STATS);
@@ -1743,7 +1755,8 @@ static void tournament_tests(void)
 		save(&s2, "m12-board");
 		board_layout(&d, &r, CARD_HOLE, n);
 		CHECK(d.box.x >= 0 && d.box.y >= 0 && d.box.x + d.box.w <= 160 && d.box.y + d.box.h <= 160);
-		CHECK(strcmp(d.title, "Kirk Open") == 0 && strcmp(d.text, "Round 1 after 9") == 0 && d.count == 2);
+		CHECK(strcmp(d.title, "Kirk Open") == 0 && strcmp(d.text, "Round 1 after 9") == 0 && d.count == 3);
+		CHECK(play_tap(&p, d.btn[2].x + 2, d.btn[2].y + 2, 0) == PL_BACK);
 		/* the board's Card button shows the card, whose Next hole goes on */
 		CHECK(play_key(&p, KEY_RIGHT, 0) == PL_CARD && p.csel == 1);
 		CHECK(play_key(&p, KEY_SELECT, 0) == PL_CARD && !p.board);

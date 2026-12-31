@@ -92,11 +92,11 @@ $(BUILD)/par386.ro: src/par386.rcp src/palm/resource.h res/*.bmp res/wtap.bin | 
 TITLE_SCENES = $(addprefix art/title/,wide.png tall.png square-grey.png dana-grey.png)
 ART = build/art
 
-$(ART)/art.rcp: tools/mkart.py tools/mkpal.py tools/mockup/mock1b.py tools/mockup/mock1b2.py src/core/uicol.h tools/mkpreview.py tools/mkstyle.py tools/mkobj.py $(TITLE_SCENES)
+$(ART)/art.rcp $(ART)/ce-art.rcp &: tools/mkart.py tools/mkpal.py tools/mockup/mock1b.py tools/mockup/mock1b2.py src/core/uicol.h tools/mkpreview.py tools/mkstyle.py tools/mkobj.py $(TITLE_SCENES)
 	python3 tools/mkart.py $(ART)
 
-$(ART)/art.ro: $(ART)/art.rcp
-	pilrc -q -ro $(ART)/art.rcp $@
+$(ART)/art.ro $(ART)/ce-art.ro: %.ro: %.rcp
+	pilrc -q -ro $< $@
 
 # The renderer's sprites, golfer and backdrop, cut to the master palette.
 $(ART)/obj.rcp: tools/mkobj.py tools/mkstyle.py tools/mkpal.py tools/mkart.py src/core/uicol.h art/golfer/*.png art/golfer/female/*.png
@@ -160,7 +160,7 @@ PALM_RESOURCES = $(BUILD)/small-art.ro
 
 # Keep greyscale pictures, 1x backdrops and golfers, and all object sizes.
 $(BUILD)/small-art.rcp: $(ART)/art.rcp $(ART)/obj.rcp Makefile | $(BUILD)
-	awk '$$2 == "\"Pic2\"" || ($$2 == "\"Bkd8\"" && $$4 % 2 == 0) || ($$2 == "\"Spr8\"" && ($$4 < 2000 || $$4 >= 2200 || $$4 % 2 == 0))' $(filter %.rcp,$^) > $@
+	awk '($$2 == "\"Pic2\"" && ($$4 < 4000 || $$4 >= 4100)) || ($$2 == "\"Bkd8\"" && $$4 % 2 == 0) || ($$2 == "\"Spr8\"" && ($$4 < 2000 || $$4 >= 2200 || $$4 % 2 == 0))' $(filter %.rcp,$^) > $@
 
 $(BUILD)/small-art.ro: $(BUILD)/small-art.rcp
 	pilrc -q -ro $< $@
@@ -375,7 +375,7 @@ hpc-sh3 hpc-arm winmobile-arm: build/ce/Par386.dat
 	$(MAKE) -f tools/ce.mk TARGET=$@
 	cp $< build/ce/$@/
 
-build/ce/Par386.dat: tools/ce_data.py $(ART)/art.ro $(ART)/obj.ro $(SND)/snd.ro build/arm/mottle.bin
+build/ce/Par386.dat: tools/ce_data.py $(ART)/ce-art.ro $(ART)/obj.ro $(SND)/snd.ro build/arm/mottle.bin
 	mkdir -p $(@D)
 	python3 $^ $@
 

@@ -14,7 +14,6 @@ static HGDIOBJ previous;
 static UInt8 *pixels;
 static int dib_w, dib_h;
 #ifndef WIN32_PLATFORM_PSPC
-static Surface menu;
 static int wide;
 #endif
 #if defined(ARM) && !defined(WIN32_PLATFORM_PSPC)
@@ -41,6 +40,13 @@ static void sky_colours(void)
 }
 #endif
 static int client_w, client_h, left, top, enlarge;
+#ifdef WIN32_PLATFORM_PSPC
+static int mobile_size(void)
+{
+	return (client_w == 320 && client_h == 240) || (client_w == 240 && client_h == 320) ||
+	       (client_w == 640 && client_h == 480) || (client_w == 480 && client_h == 640);
+}
+#endif
 #ifdef SH3
 /* Two 4-bit game pixels per byte, reduced to the 360LX's four shades. */
 static UInt8 grey_pair[4][2][256];
@@ -152,9 +158,8 @@ Int16 ScreenResize(void)
 	sc = w >= 320 && h >= 320 ? 2 : 1;
 #ifndef WIN32_PLATFORM_PSPC
 	wide = w == 640 && h <= 240 * sc;
-	if (wide && sc == 2) {
-		w = 480;
-		h = 320;
+	if (wide) {
+		h = 240 * sc;
 	} else
 #endif
 	if (w >= DANA_SCREEN_W && h < 320) {
@@ -174,6 +179,13 @@ Int16 ScreenResize(void)
 		w &= ~15;
 		h &= ~1;
 	}
+#ifdef WIN32_PLATFORM_PSPC
+	/* GDI clips the scenery outside the client area. */
+	if (mobile_size()) {
+		if (client_w > client_h) w = 224 * sc;
+		else h = 224 * sc;
+	}
+#endif
 	left = (client_w - output(w)) / 2;
 	top = (client_h - output(h)) / 2;
 	MemSet(&lcd, sizeof(lcd), 0);
@@ -190,14 +202,6 @@ Int16 ScreenResize(void)
 	bytes = h * lcd.rowBytes;
 	dib_w = output(w);
 	dib_h = output(h);
-#ifndef WIN32_PLATFORM_PSPC
-	/* Reserve the whole play area once. */
-	if (wide) {
-		dib_w = client_w;
-		dib_h = client_h & ~1;
-		bytes = dib_w * dib_h * lcd.depth / 8;
-	}
-#endif
 	lcd.bits = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, bytes);
 	if (!lcd.bits || !make_bitmap()) {
 		ScreenClose();
@@ -235,20 +239,30 @@ int ScreenPoint(Int16 *x, Int16 *y)
 void ScreenGame(Boolean playing)
 {
 	if (!playing) gS.smooth_y1 = 0;
+#ifdef WIN32_PLATFORM_PSPC
+	/* Keep the course inside the screen and its width a multiple of 16. */
+	if (mobile_size()) {
+		int w = playing ? (client_w * 2 / 3) & ~15 : dib_w * 2 / 3;
+		int h = playing ? (client_h * 2 / 3) & ~1 : dib_h * 2 / 3;
+		if (lcd.w == w && lcd.h == h) return;
+		ScreenDropKept();
+		ScreenSpareDrop();
+		lcd.w = lcd.rowBytes = w;
+		lcd.h = h;
+		left = (client_w - output(w)) / 2;
+		top = (client_h - output(h)) / 2;
+		gfx_init(&lcd);
+		gS = lcd;
+		if (playing) InvalidateRect(ce_window, NULL, TRUE);
+		return;
+	}
+#endif
 	if (!!gS.fullview == !!playing) return;
 #ifndef WIN32_PLATFORM_PSPC
 	if (wide) {
-		if (playing) {
-			menu = lcd;
-			lcd.w = dib_w;
-			lcd.rowBytes = (UInt16)(dib_w * lcd.depth / 8);
-			lcd.h = dib_h;
-			gfx_init(&lcd);
-		} else {
-			lcd = menu;
-		}
-		left = (client_w - output(lcd.w)) / 2;
-		top = (client_h - output(lcd.h)) / 2;
+		lcd.h = playing ? client_h & ~1 : dib_h;
+		gfx_init(&lcd);
+		top = (client_h - lcd.h) / 2;
 	} else
 #endif
 	if (lcd.w != DANA_SCREEN_W) return;
@@ -273,39 +287,6 @@ Boolean ScreenDanaPane(Boolean right, Surface *s)
 	s->w = s->lw = DANA_RAIL_W;
 	return true;
 }
-
-#ifndef WIN32_PLATFORM_PSPC
-/* Frame the fixed-size menu artwork. */
-static void surround(void)
-{
-#ifndef SH3
-	const UInt16 *pal = gfx_pal565();
-#endif
-	int x, y;
-	for (y = 0; y < dib_h; y++) {
-#ifdef SH3
-		UInt8 *row = pixels + (dib_h - y - 1) * (dib_w / 2);
-#else
-		UInt16 *row = (UInt16 *)pixels + (dib_h - y - 1) * dib_w;
-#endif
-		int dy = y < top ? top - y : y - (top + lcd.h - 1);
-		for (x = 0; x < dib_w; x++) {
-			int dx = x < left ? left - x : x - (left + lcd.w - 1);
-			int d = dx > dy ? dx : dy;
-			if (d <= 0) x = left + lcd.w - 1;
-#ifdef SH3
-			else {
-				UInt8 shade = d == 3 ? 0 : d < 3 ? 3 : 2;
-				if (x & 1) row[x / 2] |= shade;
-				else row[x / 2] = (UInt8)(shade << 4);
-			}
-#else
-			else row[x] = pal[PAL_UI + (d == 3 ? UIC_BRASS : d < 3 ? UIC_SHADOW : UIC_TITLE)];
-#endif
-		}
-	}
-}
-#endif
 
 static void blit(int x, int y, int w, int h)
 {
@@ -353,7 +334,6 @@ static void blit(int x, int y, int w, int h)
 #ifdef SH3
 		UInt8 *dst = pixels + (dib_h - row - 1) * (dib_w / 2);
 		const UInt8 (*pair)[256] = grey_pair[row & 3];
-		if (wide && !gS.fullview) dst += left / 2 - top * (dib_w / 2);
 		for (i = x / 2; i < x1 / 2; i += 2) {
 			dst[i] = pair[0][src[i]];
 			dst[i + 1] = pair[1][src[i + 1]];
@@ -363,9 +343,6 @@ static void blit(int x, int y, int w, int h)
 		UInt16 *dst = (UInt16 *)pixels + (dib_h - output(row) - 1) * stride;
 		static UInt16 expanded[480];
 		int smooth = row > 0 && row + 1 < line.smooth_y1 && line.x0 < line.x1;
-#ifdef HPC_ARM
-		if (wide && !gS.fullview) dst += left - top * stride;
-#endif
 		if (smooth) {
 			/* A zero output stride writes just this row of the bottom-up DIB.
 			 * Only the unscaled layout has side panels. */
@@ -405,16 +382,6 @@ static void blit(int x, int y, int w, int h)
 	}
 	dc = GetDC(ce_window);
 	if (dc) {
-#ifndef WIN32_PLATFORM_PSPC
-		if (wide && !gS.fullview) {
-			if (!x && !y && x1 == lcd.w && y1 == lcd.h) {
-				surround();
-				BitBlt(dc, 0, 0, dib_w, dib_h, memory, 0, 0, SRCCOPY);
-			} else {
-				BitBlt(dc, left + x, top + y, x1 - x, y1 - y, memory, left + x, top + y, SRCCOPY);
-			}
-		} else
-#endif
 		BitBlt(dc, left + output(x), top + output(y), output(x1 - x), output(y1 - y),
 		       memory, output(x), output(y), SRCCOPY);
 		ReleaseDC(ce_window, dc);

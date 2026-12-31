@@ -53,6 +53,10 @@ The driving range starts each ball on the first par 5 tee. Putting practice move
 
 ## Controls
 
+Between shots, tap **Map**, then **Menu** to save your round and return to the clubhouse. On the Dana, 360LX and Jornadas, **Menu** is beside **Book**.
+
+Between holes, tap **Menu** on the scorecard or leaderboard. Tap **Quit** in the clubhouse to close the game.
+
 Tap the view to aim. The mark fades after a moment. Tap the club to change it.
 
 Tap **Swing** to start, again for power and once more as the marker comes back to the snap line. An early or late tap sends the shot off line.
@@ -122,7 +126,7 @@ On the map, Left and Right move the target in 5° steps. Up opens **Book**. The 
 
 On standard layouts, **Settings → Shot view** switches between the map and the 3D view during shots.
 
-The Carrig Head title and menus fill tall and landscape colour screens. In landscape, the bottom bar shows hazards or round standings. The swing meter uses the full width.
+The Carrig Head background fills the screen behind the title and menus. In landscape, the bottom bar shows hazards or round standings. The swing meter uses the full width.
 
 On the Dana (560×160), 360LX and Jornadas, the map and controls sit beside the course. **Aim** shows the distance to your target. On the Dana, tap the side map to aim and follow the ball there. **Map** opens a larger view.
 

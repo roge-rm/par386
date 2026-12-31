@@ -70,7 +70,6 @@ static void draw(Surface *s, const Front *f)
 	uint16_t id = front_picture(f, s), k;
 	int bands = 0;
 
-	gfx_fill(s, 0, 0, s->w, s->h, UIC_BLACK);
 	for (k = 0; ; k++) {
 		long len;
 		uint8_t *d;
@@ -154,7 +153,20 @@ static void screens(uint8_t scale)
 	sfree(&s);
 }
 
-/* The title, menu and a dialog at other sizes and depths. */
+/* Unpainted pixels would keep the initial fill. */
+static void coverage(Surface *s, const Front *f)
+{
+	size_t size = (size_t)s->rowBytes * s->h;
+	uint8_t *copy = malloc(size);
+	memset(s->bits, 0, size);
+	draw(s, f);
+	memcpy(copy, s->bits, size);
+	memset(s->bits, 255, size);
+	draw(s, f);
+	CHECK(!memcmp(copy, s->bits, size));
+	free(copy);
+}
+
 static void screens_at(int w, int h, uint8_t scale, uint8_t depth, const char *name)
 {
 	Surface s;
@@ -164,31 +176,31 @@ static void screens_at(int w, int h, uint8_t scale, uint8_t depth, const char *n
 	surface_wh(&s, w, h, scale, depth);
 	gfx_centre(&s, 1);
 	front_init(&f);
-	draw(&s, &f);
+	coverage(&s, &f);
 	snprintf(t, sizeof t, "%s-title", name);
 	save(&s, t);
 	CHECK(front_key(&f, KEY_OTHER) == FR_REDRAW && f.screen == SCR_MENU);
-	draw(&s, &f);
+	coverage(&s, &f);
 	snprintf(t, sizeof t, "%s-menu", name);
 	save(&s, t);
 	CHECK((front_key(&f, KEY_DOWN) & FR_REDRAW) && f.menu.sel == 1);
 	CHECK((front_key(&f, KEY_DOWN) & FR_REDRAW) && f.menu.sel == MAIN_COURSES);
 	/* no courses: a message */
 	CHECK(front_key(&f, KEY_SELECT) == FR_REDRAW && f.dialog);
-	draw(&s, &f);
+	coverage(&s, &f);
 	snprintf(t, sizeof t, "%s-dialog", name);
 	save(&s, t);
 	sfree(&s);
 }
 
-static void dana_front(void)
+static void dana_front(int width, int height, int depth)
 {
 	static const char *const names[] = { "Auld Kirk", "Test" };
 	static const uint8_t scenery[] = { 1, 0 };
 	Surface s;
 	Front f;
 
-	surface_wh(&s, 560, 160, 1, 4);
+	surface_wh(&s, width, height, 1, depth);
 	gfx_centre(&s, 1);
 	front_init(&f);
 	front_dana(&f, 1);
@@ -201,7 +213,7 @@ static void dana_front(void)
 	CHECK(front_key(&f, KEY_BACK) == FR_REDRAW && f.screen == SCR_MENU);
 	CHECK(front_dana_tap(&f, 120, 74) == FR_REDRAW && f.screen == SCR_COURSES);
 	draw(&s, &f);
-	save(&s, "dana-courses");
+	save(&s, depth == 8 ? "jornada-courses" : "dana-courses");
 	CHECK(front_dana_tap(&f, 120, 58) == FR_REDRAW && f.screen == SCR_MENU && f.course == 1);
 	CHECK(front_dana_tap(&f, 120, 42) == FR_REDRAW && f.screen == SCR_GAMES);
 	CHECK(front_dana_tap(&f, 180, 42) == FR_REDRAW && f.screen == SCR_PLAYERS);
@@ -374,7 +386,7 @@ static void name_updates(int w, int h, uint8_t scale, uint8_t depth)
 {
 	Surface s, shown, full;
 	Front f;
-	uint8_t wide = w == 560;
+	uint8_t wide = w >= 560 && scale == 1;
 	int step;
 
 	surface_wh(&s, w, h, scale, depth);
@@ -513,15 +525,20 @@ static void cropped_band(void)
 
 	surface_wh(&s, 3, 2, 2, 8);
 	s.ox = s.oy = -1;
-	CHECK(gfx_pic_band_crop8(&s, band, sizeof band) == 0);
+	CHECK(gfx_pic_band_crop(&s, band, sizeof band) == 0);
 	CHECK(!memcmp(s.bits, "\x07\x08\x09\x00\x0c\x0d\x0e\x00", 8));
+	sfree(&s);
+
+	surface_wh(&s, 2, 2, 1, 8);
+	CHECK(gfx_pic_band_crop(&s, band, sizeof band) == 0);
+	CHECK(!memcmp(s.bits, "\x01\x03\x0b\x0d", 4));
 	sfree(&s);
 
 	surface_wh(&s, 5, 2, 2, 8);
 	memcpy(truncated, band, sizeof band);
 	truncated[1] = 1;
 	truncated[2] = truncated[3] = 255;
-	CHECK(gfx_pic_band_crop8(&s, truncated, sizeof truncated) == -1);
+	CHECK(gfx_pic_band_crop(&s, truncated, sizeof truncated) == -1);
 	CHECK(!memcmp(s.bits + s.rowBytes, "\x01\x02\x03\x04\x05\x00", 6));
 	sfree(&s);
 }
@@ -692,6 +709,13 @@ int main(int argc, char **argv)
 	screens_at(160, 160, 1, 4, "d4");
 	screens_at(160, 160, 1, 1, "d1");
 	screens_at(160, 160, 1, 8, "d8");
+	screens_at(640, 240, 1, 4, "360lx");
+	screens_at(640, 240, 1, 8, "720");
+	screens_at(640, 480, 2, 8, "820");
+	screens_at(320, 448, 2, 8, "vga");
+	screens_at(448, 320, 2, 8, "vga");
+	screens_at(160, 224, 1, 8, "qvga");
+	screens_at(224, 160, 1, 8, "qvga");
 	screens_at(320, 480, 2, 8, "tall");
 	screens_at(480, 320, 2, 8, "wide");
 	screens_at(320, 448, 2, 8, "tx");
@@ -699,10 +723,15 @@ int main(int argc, char **argv)
 	screens_at(320, 320, 2, 4, "q4");
 	screens_at(320, 320, 2, 2, "q2");
 	screens_at(320, 320, 2, 1, "q1");
+	screens_at(160, 220, 1, 1, "tall1");
+	screens_at(208, 160, 1, 2, "wide-low");
+	screens_at(320, 448, 2, 4, "tx4");
 	screens_at(320, 480, 2, 4, "tall4");
 	screens_at(480, 320, 2, 2, "wide2");
 	screens_at(560, 160, 1, 4, "dana");
-	dana_front();
+	dana_front(560, 160, 4);
+	dana_front(640, 240, 4);
+	dana_front(640, 240, 8);
 	pic_double(1);
 	pic_double(2);
 	pic_double(4);
@@ -712,6 +741,8 @@ int main(int argc, char **argv)
 	name_updates(160, 160, 1, 2);
 	name_updates(320, 480, 2, 8);
 	name_updates(560, 160, 1, 4);
+	name_updates(640, 240, 1, 4);
+	name_updates(640, 240, 1, 8);
 	character_updates(160, 160, 1, 2);
 	character_updates(320, 448, 2, 8);
 	character_updates(560, 160, 1, 4);

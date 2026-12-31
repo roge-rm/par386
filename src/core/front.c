@@ -316,11 +316,15 @@ uint16_t front_picture(const Front *f, const Surface *s)
 {
 	uint8_t title = f->screen == SCR_TITLE;
 
-	if (dana_surface(s)) return title ? PIC_DANA_TITLE : PIC_DANA_MENU;
-	if (s->scale == 2 && s->depth == 8) {
-		if (s->w == 320 && s->h > 320) return title ? PIC_TALL_TITLE : PIC_TALL_MENU;
-		if (s->h == 320 && s->w > 320) return title ? PIC_WIDE_TITLE : PIC_WIDE_MENU;
+#ifndef __palmos__
+	if (s->w == 640) {
+		if (s->scale == 2) return title ? PIC_820_TITLE : PIC_820_MENU;
+		return title ? PIC_HPC_TITLE : PIC_HPC_MENU;
 	}
+#endif
+	if (dana_surface(s)) return title ? PIC_DANA_TITLE : PIC_DANA_MENU;
+	if (s->lw == 160 && s->lh > 160) return title ? PIC_TALL_TITLE : PIC_TALL_MENU;
+	if (s->lh == 160 && s->lw > 160) return title ? PIC_WIDE_TITLE : PIC_WIDE_MENU;
 	return title ? PIC_TITLE : PIC_MENU;
 }
 
@@ -328,19 +332,20 @@ uint16_t front_picture(const Front *f, const Surface *s)
 int front_picture_band(Surface *s, uint16_t id, const uint8_t *d, uint32_t len)
 {
 	int16_t ox = s->ox, oy = s->oy;
+	int16_t extra = (PIC_EXTEND_PX / 2) * s->scale;
 	int r;
 
-	if (id == PIC_DANA_TITLE || id == PIC_DANA_MENU) {
+	if (id >= PIC_DANA_TITLE) {
 		s->ox = s->oy = 0;
 		r = gfx_pic_band(s, d, len);
 		s->ox = ox;
 		s->oy = oy;
 		return r;
 	}
-	if (id == PIC_TALL_TITLE || id == PIC_TALL_MENU) s->oy -= PIC_EXTEND_PX;
-	else if (id == PIC_WIDE_TITLE || id == PIC_WIDE_MENU) s->ox -= PIC_EXTEND_PX;
+	if (id == PIC_TALL_TITLE || id == PIC_TALL_MENU) s->oy -= extra;
+	else if (id == PIC_WIDE_TITLE || id == PIC_WIDE_MENU) s->ox -= extra;
 	else return gfx_pic_band(s, d, len);
-	r = gfx_pic_band_crop8(s, d, len);
+	r = gfx_pic_band_crop(s, d, len);
 	s->ox = ox;
 	s->oy = oy;
 	return r;
@@ -362,8 +367,8 @@ int front_preview_band(Surface *s, const uint8_t *d, uint32_t len)
 	int r;
 
 	if (dana_surface(s)) {
-		s->ox = DANA_PREVIEW_X;
-		s->oy = DANA_PREVIEW_Y;
+		s->ox = DANA_PREVIEW_X + (s->w - DANA_SCREEN_W) / 2;
+		s->oy = DANA_PREVIEW_Y + (s->h - 160) / 2;
 		s->scale = 2;
 	} else {
 		s->ox = (int16_t)(ox + PREVIEW_X * scale);
@@ -462,7 +467,7 @@ uint8_t front_name_update(const Front *f, Surface *s, uint8_t old_key, uint8_t o
 	int16_t ox = s->ox, oy = s->oy;
 	uint8_t i;
 
-	if (wide) s->ox = s->oy = 0;
+	if (wide) s->ox = (s->w - DANA_SCREEN_W) / 2;
 	name_field(f, s, &dirty[0], wide);
 	if (old_lower != f->name_lower) {
 		URect last;
@@ -520,7 +525,7 @@ void front_draw(const Front *f, Surface *s)
 	if (f->screen == SCR_TITLE) {
 		int16_t oy = s->oy;
 		uint16_t id = front_picture(f, s);
-		if (id == PIC_TALL_TITLE) s->oy = s->h - 320;
+		if (id == PIC_TALL_TITLE || id == PIC_820_TITLE) s->oy = s->h - 160 * s->scale;
 		ui_ctext(s, 80, id == PIC_TITLE ? 146 : 142, "PRESS ANY BUTTON", 16, UIC_WHITE, UIC_BLACK);
 		s->oy = oy;
 		return;
@@ -1123,7 +1128,7 @@ static int SEC_MENU tap_in(Front *f, int16_t x, int16_t y)
 
 static int dana_surface(const Surface *s)
 {
-	return s->scale == 1 && s->w == DANA_SCREEN_W && s->h == 160;
+	return s->scale == 1 && s->w >= DANA_SCREEN_W;
 }
 
 static void SEC_DANA dana_well(Surface *s, int16_t x, int16_t y, int16_t w, const char *t, uint8_t bright)
@@ -1228,9 +1233,10 @@ static void dana_front_draw(const Front *f, Surface *s, const char *plate)
 	UiMenu left, right;
 	uint8_t split;
 
-	s->ox = s->oy = 0;
+	s->ox = (s->w - DANA_SCREEN_W) / 2;
 	if (f->screen == SCR_TITLE) {
-		dana_well(s, 208, 141, 144, "PRESS ANY BUTTON", 1);
+		if (s->w == 640) dana_well(s, 358, 119, 144, "PRESS ANY BUTTON", 1);
+		else dana_well(s, 208, 141, 144, "PRESS ANY BUTTON", 1);
 	} else if (f->screen == SCR_PLAYER_NAME) {
 		dana_box(s, DANA_CENTER_X, DANA_CENTER_W, "NAME");
 		name_draw(f, s, 1);
@@ -1252,7 +1258,7 @@ static void dana_front_draw(const Front *f, Surface *s, const char *plate)
 			dana_course_detail(f, s);
 		}
 		if (f->dialog) {
-			s->ox = (DANA_SCREEN_W - 160) / 2;
+			s->ox = ox;
 			ui_dialog_draw(s, &f->dlg);
 		}
 	}
